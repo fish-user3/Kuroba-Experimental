@@ -11,6 +11,7 @@ import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.openIntent
 import com.github.k1rakishou.chan.utils.HashingUtil
 import com.github.k1rakishou.common.AndroidUtils
 import com.github.k1rakishou.common.ModularResult
+import com.github.k1rakishou.common.StringUtils
 import com.github.k1rakishou.common.doIoTaskWithAttempts
 import com.github.k1rakishou.common.isOutOfDiskSpaceError
 import com.github.k1rakishou.core_logger.Logger
@@ -270,7 +271,8 @@ class ImageSaverV2(
             "file: '${prevShareFile.absolutePath}', success: $success")
         }
 
-      val outputFile = File(shareFilesDir, downloadFileName)
+      // The name comes from the server, make sure it can't point outside of the shareFilesDir
+      val outputFile = File(shareFilesDir, StringUtils.fileNameRemoveBadCharacters(downloadFileName)!!)
       if (outputFile.exists()) {
         if (!outputFile.delete()) {
           Logger.e(TAG, "shareInternal() failed to delete ${outputFile.absolutePath}")

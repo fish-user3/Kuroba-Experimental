@@ -92,6 +92,9 @@ KurobaEx is a fast Android app for browsing imageboards, such as 4chan and 8chan
 - 8chan.moe
 - Lefypol (thanks to @yuiopmbv)
 - Diochan (thanks to @Dashchanon)
+- Soyjak.st (successor of Soyjak.party, read-only)
+- Boymoder.win (read-only)
+- Chud.win (same site as Boymoder.win, read-only)
 - ~~420Chan (thanks to @Lolzen)~~
 - ~~YesHoney (thanks to @SomeGuy719)~~
 - ~~Vhschan (thanks to @MrPurple666)~~

@@ -15,6 +15,8 @@ import com.github.k1rakishou.chan.core.site.sites.foolfuuka.sites.RozenArcana
 import com.github.k1rakishou.chan.core.site.sites.foolfuuka.sites.TokyoChronos
 import com.github.k1rakishou.chan.core.site.sites.foolfuuka.sites.WakarimasenMoe
 import com.github.k1rakishou.chan.core.site.sites.fuuka.sites.Warosu
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.Boymoder
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.ChudWin
 import com.github.k1rakishou.chan.core.site.sites.lynxchan.Endchan
 import com.github.k1rakishou.chan.core.site.sites.lynxchan.Kohlchan
 import com.github.k1rakishou.chan.core.site.sites.lynxchan.Krautchan
@@ -28,6 +30,7 @@ import com.github.k1rakishou.chan.core.site.sites.vichan.kun8.Kun8
 import com.github.k1rakishou.chan.core.site.sites.vichan.lainchan.Lainchan
 import com.github.k1rakishou.chan.core.site.sites.vichan.leftypol.Leftypol
 import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakparty.SoyjakParty
+import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakSt
 import com.github.k1rakishou.chan.core.site.sites.vichan.wired7.Wired7
 import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 
@@ -52,6 +55,9 @@ object SiteRegistry {
     siteClasses.addSiteToSiteClassesMap(Krautchan.SITE_NAME, Krautchan::class.java)
     siteClasses.addSiteToSiteClassesMap(Chan8Moe.SITE_NAME, Chan8Moe::class.java)
     siteClasses.addSiteToSiteClassesMap(Leftypol.SITE_NAME, Leftypol::class.java)
+    siteClasses.addSiteToSiteClassesMap(SoyjakSt.SITE_NAME, SoyjakSt::class.java)
+    siteClasses.addSiteToSiteClassesMap(Boymoder.SITE_NAME, Boymoder::class.java)
+    siteClasses.addSiteToSiteClassesMap(ChudWin.SITE_NAME, ChudWin::class.java)
 
     // By default, archives should be placed after the regular sites
     siteClasses.addSiteToSiteClassesMap(ArchivedMoe.SITE_NAME, ArchivedMoe::class.java)
