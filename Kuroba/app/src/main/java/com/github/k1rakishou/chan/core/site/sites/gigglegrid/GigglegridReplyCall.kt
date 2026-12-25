@@ -81,7 +81,7 @@ class GigglegridReplyCall(
       return json.toString().toRequestBody(GigglegridPostingClient.JSON_MEDIA_TYPE)
     }
 
-    val formBuilder = MultipartBody.Builder().setType(MultipartBody.FORM)
+    val formBuilder = MultipartBody.Builder(createBoundary()).setType(MultipartBody.FORM)
     fields.forEach { (name, value) -> formBuilder.addFormDataPart(name, value.toString()) }
 
     val filesCount = reply.filesCount()
@@ -115,6 +115,16 @@ class GigglegridReplyCall(
   }
 
   companion object {
+    private const val BOUNDARY_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+    /**
+     * Our User-Agent is the one of WebView and the site wants the boundary to have the format of the same browser
+     * ("Browser/multipart boundary mismatch").
+     * */
+    internal fun createBoundary(): String {
+      return "----WebKitFormBoundary" + (0 until 16).map { BOUNDARY_ALPHABET.random() }.joinToString(separator = "")
+    }
+
     fun parseReplyResponse(
       responseCode: Int,
       result: String,

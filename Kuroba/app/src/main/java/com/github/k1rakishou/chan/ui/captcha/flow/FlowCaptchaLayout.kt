@@ -183,6 +183,7 @@ class FlowCaptchaLayout(
     showStatus(status)
 
     val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP)
+    webView.setBackgroundColor(Color.WHITE)
     val loader = SitePostPageLoader(
       webView = webView,
       page = page,
@@ -195,8 +196,17 @@ class FlowCaptchaLayout(
     val button = ColorizableButton(context)
     button.text = getString(R.string.flow_captcha_post_was_sent)
     button.setOnClickListener { loader.finish() }
-    captchaViews += button
-    container.addView(button, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    val wholePageButton = ColorizableButton(context)
+    wholePageButton.text = getString(R.string.flow_captcha_whole_page)
+    wholePageButton.setOnClickListener { loader.toggleWholePage() }
+
+    val buttons = LinearLayout(context)
+    listOf(wholePageButton, button).forEach { view ->
+      buttons.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+    }
+    captchaViews += buttons
+    container.addView(buttons, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
     return loader.awaitPosted().also { removeCaptchaViews() }
   }

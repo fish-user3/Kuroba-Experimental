@@ -526,10 +526,11 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_solve">Solve the captcha to be able to post</string>
     <string name="flow_captcha_enter_text">Enter the text from the image (tap here to get another one)</string>
     <string name="flow_captcha_verifying">Verifying, this may take a while…</string>
-    <string name="flow_captcha_post_on_site">Your post is already filled in. Solve the captcha and send it here.</string>
-    <string name="flow_captcha_post_on_site_with_files">Your text is already filled in. Tap the file button of the page and then OK to add your %1$d file(s), then solve the captcha and send the post here.</string>
+    <string name="flow_captcha_post_on_site">Solve the captcha and send your post here.</string>
+    <string name="flow_captcha_post_on_site_with_files">Tap the file button to add your %1$d file(s), solve the captcha and send your post here.</string>
     <string name="flow_captcha_confirm_files">Give these files to the page?</string>
-    <string name="flow_captcha_post_was_sent">My post was sent, close this</string>
+    <string name="flow_captcha_post_was_sent">I sent it, close</string>
+    <string name="flow_captcha_whole_page">Whole page</string>
     <string name="flow_captcha_navigation_blocked">The page tried to open another site (%1$s), it was blocked</string>
     <string name="flow_captcha_error">%1$s\n\nTap here to try again.</string>
     <string name="reply_captcha_failure">Captcha failure</string>

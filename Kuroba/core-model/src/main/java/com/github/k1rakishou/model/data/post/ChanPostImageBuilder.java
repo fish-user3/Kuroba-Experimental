@@ -169,6 +169,10 @@ public class ChanPostImageBuilder {
             return ChanPostImageType.SWF;
         }
 
+        if ("txt".equalsIgnoreCase(extension)) {
+            return ChanPostImageType.TEXT;
+        }
+
         return ChanPostImageType.STATIC;
     }
 

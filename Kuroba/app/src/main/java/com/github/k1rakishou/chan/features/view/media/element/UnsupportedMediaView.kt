@@ -5,19 +5,34 @@ import android.content.Context
 import android.graphics.Canvas
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.github.k1rakishou.chan.R
+import com.github.k1rakishou.chan.core.image.loader.requestSiteImage
+import com.github.k1rakishou.chan.core.site.SiteResolver
+import com.github.k1rakishou.chan.core.site.http.limitedBodyString
 import com.github.k1rakishou.chan.features.view.media.MediaLocation
 import com.github.k1rakishou.chan.features.view.media.ViewableMedia
 import com.github.k1rakishou.chan.features.view.media.helper.CloseMediaActionHelper
 import com.github.k1rakishou.chan.features.view.media.strip.MediaViewerBottomActionStrip
 import com.github.k1rakishou.chan.ui.theme.widget.ColorizableBarButton
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils
+import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.dp
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.openLink
 import com.github.k1rakishou.chan.utils.setVisibilityFast
+import com.github.k1rakishou.common.errorMessageOrClassName
+import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.v2.KurobaSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.IOException
+import javax.inject.Inject
 
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class UnsupportedMediaView(
@@ -39,6 +54,11 @@ class UnsupportedMediaView(
 ) {
   private val mediaViewNotSupportedMessage: TextView
   private val openInBrowserButton: ColorizableBarButton
+  private val textScrollView: ScrollView
+  private val textView: TextView
+
+  @Inject
+  lateinit var siteResolver: SiteResolver
 
   private val closeMediaActionHelper: CloseMediaActionHelper
   private val gestureDetector: GestureDetector
@@ -56,6 +76,8 @@ class UnsupportedMediaView(
 
     mediaViewNotSupportedMessage = findViewById(R.id.media_not_supported_message)
     openInBrowserButton = findViewById(R.id.open_in_browser_button)
+    textScrollView = findViewById(R.id.text_scroll_view)
+    textView = findViewById(R.id.text_view)
 
     val movableContainer = findViewById<ConstraintLayout>(R.id.movable_container)
 
@@ -115,6 +137,7 @@ class UnsupportedMediaView(
     super.updateComponentsWithViewableMedia(pagerPosition, totalPageItemsCount, viewableMedia)
 
     onSystemUiVisibilityChanged(isSystemUiHidden())
+    loadText()
   }
 
   override fun hide(isLifecycleChange: Boolean, isPausing: Boolean, isBecomingInactive: Boolean) {
@@ -126,10 +149,57 @@ class UnsupportedMediaView(
   }
 
   override fun onInsetsChanged() {
+    updateTextPaddings()
+  }
 
+  private fun updateTextPaddings() {
+    val padding = dp(16f)
+    textScrollView.setPadding(padding, toolbarHeight() + padding, padding, globalWindowInsetsManager.bottom() + padding)
+  }
+
+  private fun loadText() {
+    val url = (viewableMedia.mediaLocation as? MediaLocation.Remote)?.urlRaw?.toHttpUrlOrNull()
+      ?: return
+    if (!url.encodedPath.endsWith(".txt", ignoreCase = true) || textView.text.isNotEmpty()) {
+      return
+    }
+
+    scope.launch {
+      try {
+        val text = withContext(Dispatchers.IO) { downloadText(url) }
+        textView.text = text
+        updateTextPaddings()
+        textScrollView.setVisibilityFast(VISIBLE)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Throwable) {
+        Logger.e(TAG, "Failed to load $url", error)
+        mediaViewNotSupportedMessage.text = error.errorMessageOrClassName()
+      }
+    }
+  }
+
+  private suspend fun downloadText(url: HttpUrl): String {
+    val site = siteResolver.findSiteForUrl(url.toString())
+      ?: throw IOException("Unknown site")
+
+    return site.dependencies.proxiedOkHttpClient.okHttpClient().requestSiteImage(site, url).use { response ->
+      if (!response.isSuccessful) {
+        throw IOException("Bad response from the site (${response.code})")
+      }
+
+      return@use response.limitedBodyString(MAX_TEXT_SIZE).ifEmpty { " " }
+    }
   }
 
   override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
+    val canScrollText = textScrollView.visibility == VISIBLE
+      && (textScrollView.canScrollVertically(1) || textScrollView.canScrollVertically(-1))
+    if (canScrollText) {
+      // Otherwise scrolling would close the viewer
+      return super.onInterceptTouchEvent(ev)
+    }
+
     if (ev != null && closeMediaActionHelper.onInterceptTouchEvent(ev)) {
       return true
     }
@@ -175,5 +245,6 @@ class UnsupportedMediaView(
 
   companion object {
     private const val TAG = "UnsupportedMediaView"
+    private const val MAX_TEXT_SIZE = 512L * 1024
   }
 }

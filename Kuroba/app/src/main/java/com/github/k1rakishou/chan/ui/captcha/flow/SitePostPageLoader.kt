@@ -58,6 +58,12 @@ internal class SitePostPageLoader(
     result.complete(SitePostPage.Result(currentThreadNo ?: page.threadNo, 0L))
   }
 
+  fun toggleWholePage() {
+    if (isSitePage(webView.url)) {
+      webView.evaluateJavascript(SitePostPage.TOGGLE_WHOLE_PAGE_SCRIPT, null)
+    }
+  }
+
   @SuppressLint("SetJavaScriptEnabled")
   suspend fun awaitPosted(): SitePostPage.Result {
     val shareDir = File(AndroidUtils.appContext.cacheDir, "share_files")
@@ -74,6 +80,8 @@ internal class SitePostPageLoader(
 
       webView.settings.javaScriptEnabled = true
       webView.settings.domStorageEnabled = true
+      webView.settings.builtInZoomControls = true
+      webView.settings.displayZoomControls = false
       webView.webViewClient = SitePageClient()
       webView.webChromeClient = SitePageChromeClient()
       setupCookies()

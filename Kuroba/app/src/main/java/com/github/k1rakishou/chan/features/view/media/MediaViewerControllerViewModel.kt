@@ -627,6 +627,7 @@ class MediaViewerControllerViewModel(
       }
       ChanPostImageType.PDF,
       ChanPostImageType.SWF,
+      ChanPostImageType.TEXT,
       null -> {
         ViewableMedia.Unsupported(imageLocation, previewLocation, spoilerLocation, viewableMediaMeta)
       }
@@ -746,7 +747,8 @@ class MediaViewerControllerViewModel(
           shouldLoadForNetworkType(kurobaSettings.application.videoAutoLoadNetwork.readBlocking())
         }
         ChanPostImageType.PDF,
-        ChanPostImageType.SWF -> false
+        ChanPostImageType.SWF,
+        ChanPostImageType.TEXT -> false
       }
     }
   }

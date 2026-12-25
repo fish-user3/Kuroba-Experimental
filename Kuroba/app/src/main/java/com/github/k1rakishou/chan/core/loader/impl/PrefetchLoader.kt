@@ -232,7 +232,8 @@ class PrefetchLoader(
       ChanPostImageType.GIF -> shouldLoadForNetworkType(kurobaSettings.application.imageAutoLoadNetwork.read())
       ChanPostImageType.MOVIE -> shouldLoadForNetworkType(kurobaSettings.application.videoAutoLoadNetwork.read())
       ChanPostImageType.PDF,
-      ChanPostImageType.SWF -> false
+      ChanPostImageType.SWF,
+      ChanPostImageType.TEXT -> false
       else -> error("Unexpected value: $type")
     }
   }

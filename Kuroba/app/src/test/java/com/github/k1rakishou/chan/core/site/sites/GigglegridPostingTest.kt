@@ -220,4 +220,9 @@ class GigglegridPostingTest {
     assertTrue(emote("/emote/$id?x=1").isEmpty())
     assertTrue(InlineEmote.parse(null, site).isEmpty())
   }
+
+  @Test
+  fun `boundary has the format of WebView`() {
+    assertTrue(GigglegridReplyCall.createBoundary().matches(Regex("----WebKitFormBoundary[A-Za-z0-9]{16}")))
+  }
 }
