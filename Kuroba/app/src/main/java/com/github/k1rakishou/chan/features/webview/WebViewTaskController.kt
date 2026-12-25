@@ -44,6 +44,7 @@ import com.github.k1rakishou.common.isNotNullNorBlank
 import com.github.k1rakishou.common.resumeValueSafe
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.core_themes.resolveTextColor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -112,6 +113,9 @@ class WebViewTaskController(
     LaunchedEffect(key1 = Unit) {
       val webView = try {
         headlessWebViewTaskExecutor.getOrCreateWebView()
+          .also { webView -> awaitUntilDetached(webView) }
+      } catch (error: CancellationException) {
+        throw error
       } catch (error: Throwable) {
         Logger.error(TAG, error) { "Error when trying to create the view" }
 
@@ -223,6 +227,22 @@ class WebViewTaskController(
     }
   }
 
+  /**
+   * The WebView is shared between the tasks, and the controller of the previous one still has it attached while it's
+   * being closed (there is an animation).
+   * */
+  private suspend fun awaitUntilDetached(webView: WebView) {
+    val detached = withTimeoutOrNull(WEBVIEW_DETACH_MAX_WAIT_MS.milliseconds) {
+      while (webView.parent != null) {
+        delay(50.milliseconds)
+      }
+
+      return@withTimeoutOrNull true
+    }
+
+    check(detached == true) { "WebView is used by another task" }
+  }
+
   private suspend fun awaitVisualState(webView: WebView) {
     val requestId = SystemClock.elapsedRealtime()
 
@@ -240,6 +260,7 @@ class WebViewTaskController(
   companion object {
     private const val TAG = "WebViewTaskController"
 
+    private const val WEBVIEW_DETACH_MAX_WAIT_MS = 10_000L
     private const val WEBVIEW_CONTENT_REVEAL_BUFFER_MS = 300L
     private const val WEBVIEW_CONTENT_REVEAL_MAX_WAIT_MS = 5_000L
   }

@@ -102,6 +102,7 @@ class GigglegridPostingTest {
     server.takeRequest().let { request ->
       assertEquals("/api/v1/block-bypass/captcha", request.path)
       assertEquals("""{"captcha_token":"captcha"}""", request.body.readUtf8())
+      assertEquals("http://${server.hostName}:${server.port}", request.getHeader("Origin"))
     }
     server.takeRequest().let { request ->
       assertEquals("/api/v1/block-bypass", request.path)

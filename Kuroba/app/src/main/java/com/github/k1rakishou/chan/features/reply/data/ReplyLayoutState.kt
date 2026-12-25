@@ -1036,8 +1036,12 @@ class ReplyLayoutState(
     val replyMode = site.commonSettings.lastUsedReplyMode.readBlocking()
       ?: return
 
-    val siteDoesNotRequireAuthentication = site.actions.postAuthenticate().type == SiteAuthentication.Type.NONE
-    if (siteDoesNotRequireAuthentication) {
+    val authentication = site.actions.postAuthenticate()
+    val siteDoesNotRequireAuthentication = authentication.type == SiteAuthentication.Type.NONE
+    val postsOnSitePage = (authentication.customCaptcha as? SiteAuthentication.CustomCaptcha.FlowCaptcha)
+      ?.flow?.postsOnSitePage == true
+
+    if (siteDoesNotRequireAuthentication || postsOnSitePage) {
       _displayCaptchaPresolveButton.value = false
       return
     }

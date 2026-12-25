@@ -1,6 +1,8 @@
 package com.github.k1rakishou.chan.core.site.http
 
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 
@@ -22,4 +24,13 @@ fun Response.limitedBodyString(maxSize: Long = MAX_RESPONSE_SIZE): String {
   }
 
   return body.string()
+}
+
+/**
+ * Some sites refuse to accept posts without it. Browsers always send it.
+ * */
+fun Request.Builder.addOriginHeader(siteUrl: HttpUrl): Request.Builder {
+  // The port is only included when it's not the default one
+  val origin = siteUrl.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().removeSuffix("/")
+  return header("Origin", origin)
 }

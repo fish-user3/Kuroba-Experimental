@@ -8,6 +8,12 @@ import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
  * */
 interface CaptchaFlow {
   /**
+   * The post is sent from the page of the site, so there is nothing that can be solved in advance or skipped.
+   * */
+  val postsOnSitePage: Boolean
+    get() = false
+
+  /**
    * Called every time the captcha window is opened. The window is closed once this returns, thrown errors are shown to
    * the user who can then try again.
    * */
@@ -27,6 +33,11 @@ interface CaptchaUi {
    * Shows a captcha made of html (no scripts, no network) and waits until the user enters the text.
    * */
   suspend fun awaitText(captchaHtml: String): String
+
+  /**
+   * Shows the actual page of the site with the post form already filled and waits until the user sends the post.
+   * */
+  suspend fun awaitPostOnSitePage(page: SitePostPage): SitePostPage.Result
 }
 
 data class CaptchaWidget(val provider: Provider, val siteKey: String) {

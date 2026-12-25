@@ -1,5 +1,7 @@
 package com.github.k1rakishou.chan.core.site.common.vichan
 
+import com.github.k1rakishou.chan.core.base.okhttp.interceptor.CloudFlareInterceptor
+import com.github.k1rakishou.chan.core.site.SiteActions
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
 import com.github.k1rakishou.chan.core.site.common.CommonSite
 import com.github.k1rakishou.chan.core.site.common.MultipartHttpCall
@@ -10,12 +12,17 @@ import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaFlow
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaUi
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
+import com.github.k1rakishou.common.CookieBuilder
 import com.github.k1rakishou.common.ModularResult
 import com.github.k1rakishou.common.suspendCall
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
+import com.github.k1rakishou.v2.parameters.ReplyMode
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -27,8 +34,33 @@ import java.io.IOException
 /**
  * [VichanActions] for sites that may have a captcha: looks at the actual post form of the site to find out which one.
  * */
-open class VichanFormActions(site: CommonSite) : VichanActions(site) {
+open class VichanFormActions(
+  site: CommonSite,
+  private val postsOnSitePage: Boolean = false
+) : VichanActions(site) {
   private val captchaFlow = VichanCaptchaFlow()
+
+  override suspend fun post(replyChanDescriptor: ChanDescriptor, replyMode: ReplyMode): Flow<SiteActions.PostResult> {
+    val solution = site.replyManager.readReply(replyChanDescriptor) { reply -> reply.captchaSolution }
+      ?.takeIf { solution -> isPostedOnSitePage(solution) }
+      ?: return super.post(replyChanDescriptor, replyMode)
+
+    // Solutions are shared by the whole site
+    val result = postedOnSitePage(solution, replyChanDescriptor)
+    if (result == null) {
+      return flowOf(SiteActions.PostResult.PostError(IOException("This post was not sent yet, try again")))
+    }
+
+    // Already sent by the user
+    val replyResponse = ReplyResponse()
+    replyResponse.siteDescriptor = replyChanDescriptor.siteDescriptor()
+    replyResponse.boardCode = replyChanDescriptor.boardCode()
+    replyResponse.threadNo = result.threadNo
+    replyResponse.postNo = result.postNo
+    replyResponse.pendingApproval = result.threadNo <= 0L
+    replyResponse.posted = true
+    return flowOf(SiteActions.PostResult.PostComplete(replyResponse))
+  }
 
   // handlePost() only needs to know where the site redirects to
   override fun followPostRedirects(): Boolean = false
@@ -131,12 +163,64 @@ open class VichanFormActions(site: CommonSite) : VichanActions(site) {
   }
 
   private inner class VichanCaptchaFlow : CaptchaFlow {
+    override val postsOnSitePage: Boolean
+      get() = this@VichanFormActions.postsOnSitePage
+
+    private suspend fun postOnSitePage(chanDescriptor: ChanDescriptor, ui: CaptchaUi): CaptchaSolution {
+      val url = requireNotNull(site.urlHandler.desktopUrl(chanDescriptor, null, null)).toHttpUrl()
+      val fields = site.replyManager.readReply(chanDescriptor) { reply ->
+        linkedMapOf(
+          "name" to reply.postName,
+          "email" to reply.options,
+          "subject" to reply.subject,
+          "body" to reply.comment
+        )
+      }
+
+      val files = site.replyManager.getSelectedFilesOrdered()
+        .map { replyFile -> replyFile to replyFile.getReplyFileMeta().unwrap() }
+        // Those belong to another post that is being sent
+        .filter { (_, meta) -> meta.fileTakenBy?.let { takenBy -> takenBy.chanDescriptor() == chanDescriptor } ?: true }
+
+      val result = ui.awaitPostOnSitePage(
+        SitePostPage(
+          url = url,
+          boardCode = chanDescriptor.boardCode(),
+          threadNo = (chanDescriptor as? ChanDescriptor.ThreadDescriptor)?.threadNo ?: 0L,
+          fields = fields.filterValues { value -> value.isNotEmpty() },
+          files = files.map { (replyFile, meta) -> SitePostPage.PostFile(meta.fileName, replyFile.fileOnDisk) },
+          spoiler = files.any { (_, meta) -> meta.spoiler },
+          cookies = site.requestModifier.getCloudFlareCookies(url),
+          onCookies = { cookies -> storeCloudFlareCookies(url, cookies) }
+        )
+      )
+
+      return CaptchaSolution.ChallengeWithSolution(
+        uuid = POSTED_ON_SITE_PAGE,
+        challenge = chanDescriptor.toString(),
+        solution = "${result.threadNo}/${result.postNo}"
+      )
+    }
+
+    private fun storeCloudFlareCookies(url: HttpUrl, cookies: String) {
+      val cookieBuilder = CookieBuilder(cookies)
+      cookieBuilder.retainAllIn(CloudFlareInterceptor.EXPECTED_CLOUDFLARE_COOKIES)
+
+      val cloudFlareCookies = cookieBuilder.build()
+      // okhttp refuses to send anything else
+      if (cloudFlareCookies.isNotEmpty() && cloudFlareCookies.all { char -> char in ' '..'~' }) {
+        site.requestModifier.storeCloudFlareCookies(url, cloudFlareCookies)
+      }
+    }
+
     override suspend fun solve(chanDescriptor: ChanDescriptor, ui: CaptchaUi): CaptchaSolution {
+      if (postsOnSitePage) {
+        return postOnSitePage(chanDescriptor, ui)
+      }
+
       return when (val captcha = loadPostForm(chanDescriptor).captcha) {
         VichanPostForm.Captcha.None -> CaptchaSolution.SimpleTokenSolution("no_captcha")
-        VichanPostForm.Captcha.Unsupported -> {
-          throw IOException("The site uses a captcha that the app doesn't support, use a browser to post")
-        }
+        VichanPostForm.Captcha.Unsupported -> postOnSitePage(chanDescriptor, ui)
         is VichanPostForm.Captcha.Widget -> {
           val token = ui.awaitWidgetToken(site.currentDomain.toString(), captcha.widget)
           CaptchaSolution.ChallengeWithSolution(captcha.widget.provider.responseField, "", token)
@@ -158,8 +242,29 @@ open class VichanFormActions(site: CommonSite) : VichanActions(site) {
   companion object {
     private const val MAX_REDIRECTS = 3
     private const val TEXT_CAPTCHA_FIELD = "captcha_text"
+    private const val POSTED_ON_SITE_PAGE = "posted_on_site_page"
     private val THREAD_NO_REGEX = Regex("/(?:res|thread)/(\\d+)")
     private val POST_NO_REGEX = Regex("#q?(\\d+)$")
+
+    internal fun isPostedOnSitePage(solution: CaptchaSolution): Boolean {
+      return solution is CaptchaSolution.ChallengeWithSolution && solution.uuid == POSTED_ON_SITE_PAGE
+    }
+
+    internal fun postedOnSitePage(solution: CaptchaSolution, chanDescriptor: ChanDescriptor): SitePostPage.Result? {
+      if (!isPostedOnSitePage(solution)) {
+        return null
+      }
+
+      solution as CaptchaSolution.ChallengeWithSolution
+      if (solution.challenge != chanDescriptor.toString()) {
+        return null
+      }
+
+      return SitePostPage.Result(
+        threadNo = solution.solution.substringBefore('/').toLongOrNull() ?: 0L,
+        postNo = solution.solution.substringAfter('/').toLongOrNull() ?: 0L
+      )
+    }
 
     internal fun captchaParameters(solution: CaptchaSolution.ChallengeWithSolution): Map<String, String> {
       if (solution.uuid == TEXT_CAPTCHA_FIELD) {

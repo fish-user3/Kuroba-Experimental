@@ -1,6 +1,7 @@
 package com.github.k1rakishou.chan.ui.captcha.flow
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.text.InputFilter
@@ -63,6 +64,7 @@ class FlowCaptchaLayout(
   private lateinit var flow: CaptchaFlow
   private var job: Job? = null
   private val captchaViews = mutableListOf<View>()
+  private var filesDialog: AlertDialog? = null
 
   init {
     AppModuleAndroidUtils.extractActivityComponent(getContext())
@@ -173,6 +175,52 @@ class FlowCaptchaLayout(
     return textDeferred.await().also { removeCaptchaViews() }
   }
 
+  override suspend fun awaitPostOnSitePage(page: SitePostPage): SitePostPage.Result {
+    val status = when (page.files.size) {
+      0 -> getString(R.string.flow_captcha_post_on_site)
+      else -> getString(R.string.flow_captcha_post_on_site_with_files, page.files.size)
+    }
+    showStatus(status)
+
+    val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP)
+    val loader = SitePostPageLoader(
+      webView = webView,
+      page = page,
+      confirmFiles = ::confirmFiles,
+      onMessage = ::showStatus,
+      onNavigationBlocked = { host -> showStatus(getString(R.string.flow_captcha_navigation_blocked, host)) }
+    )
+
+    // In case the site doesn't tell that the post was sent
+    val button = ColorizableButton(context)
+    button.text = getString(R.string.flow_captcha_post_was_sent)
+    button.setOnClickListener { loader.finish() }
+    captchaViews += button
+    container.addView(button, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    return loader.awaitPosted().also { removeCaptchaViews() }
+  }
+
+  private fun confirmFiles(names: List<String>, onResult: (Boolean) -> Unit) {
+    var confirmed = false
+
+    val dialog = AlertDialog.Builder(context)
+      .setTitle(R.string.flow_captcha_confirm_files)
+      .setMessage(names.joinToString(separator = "\n"))
+      .setPositiveButton(R.string.ok) { _, _ -> confirmed = true }
+      .setNegativeButton(R.string.cancel, null)
+      .create()
+    // Is called no matter how it was closed
+    dialog.setOnDismissListener {
+      filesDialog = null
+      onResult(confirmed)
+    }
+
+    filesDialog?.dismiss()
+    dialog.show()
+    filesDialog = dialog
+  }
+
   private fun createWebView(resultDeferred: CompletableDeferred<String>, heightDp: Float): WebView {
     removeCaptchaViews()
 
@@ -196,6 +244,8 @@ class FlowCaptchaLayout(
   }
 
   private fun removeCaptchaViews() {
+    filesDialog?.dismiss()
+
     captchaViews.forEach { view ->
       container.removeView(view)
 
@@ -264,6 +314,7 @@ class FlowCaptchaLayout(
     private const val MAX_TOKEN_LENGTH = 4096
     private const val MAX_ERROR_LENGTH = 64
     private const val MAX_TEXT_LENGTH = 32
+    private const val SITE_PAGE_HEIGHT_DP = 1200f
     private const val WIDGET_HEIGHT_DP = 560f
     private const val TEXT_CAPTCHA_HEIGHT_DP = 160f
     private const val MAX_SCREEN_HEIGHT_PART = 0.75f

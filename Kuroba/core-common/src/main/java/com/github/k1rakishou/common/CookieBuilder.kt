@@ -89,11 +89,12 @@ class CookieBuilder(
   private fun parseCookies(cookies: String): List<Cookie> {
     return cookies
       .split(";")
-      .map { part ->
+      .mapNotNull { part ->
+        // Sites can set cookies without a name, those are useless for us
         val split = part.splitOnce("=")
-          ?: error("Bad cookie part: '${part}'")
+          ?: return@mapNotNull null
 
-        return@map Cookie(
+        return@mapNotNull Cookie(
           key = split.first.trim(),
           value = split.second.trim()
         )

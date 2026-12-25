@@ -414,9 +414,11 @@ class ReplyLayoutViewModel(
             actualReplyMode = lastUsedReplyMode?.read() ?: ReplyMode.Unknown
 
             // CaptchaFlow figures out by itself whether there is a captcha, so there is nothing to choose from
-            if (actualReplyMode == ReplyMode.Unknown
-              && site?.actions?.postAuthenticate()?.customCaptcha is SiteAuthentication.CustomCaptcha.FlowCaptcha
-            ) {
+            val captchaFlow = site?.actions?.postAuthenticate()?.customCaptcha
+              ?.let { customCaptcha -> customCaptcha as? SiteAuthentication.CustomCaptcha.FlowCaptcha }
+              ?.flow
+
+            if (captchaFlow != null && (actualReplyMode == ReplyMode.Unknown || captchaFlow.postsOnSitePage)) {
               actualReplyMode = ReplyMode.ReplyModeSolveCaptchaManually
               lastUsedReplyMode?.write(actualReplyMode)
             }

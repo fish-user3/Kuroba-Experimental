@@ -9,6 +9,7 @@ import com.github.k1rakishou.common.domainOrHost
 import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.core_logger.Logger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -16,7 +17,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.measureTime
 
@@ -95,6 +98,29 @@ class WebViewTaskManager(
       // fallthrough
     }
 
+    val webViewTaskResult = try {
+      performVisibleTask(webViewTask)
+    } finally {
+      // Closes the screen of the task if it's still opened
+      webViewTask.finishWithResult(WebViewTaskResult.Canceled)
+
+      if (!webViewTask.uniqueTask && loadable is AbstractWebViewTask.Loadable.Url) {
+        // Must always be removed, otherwise no task will ever be shown again for this domain
+        withContext(NonCancellable) {
+          _mutex.withLock {
+            val taskResult = webViewTask.invokerWaiter.await()
+            _taskGroups.remove(loadable.url.domainOrHost())?.finishAll(taskResult)
+          }
+        }
+      }
+    }
+
+    return webViewTaskResult
+  }
+
+  private suspend fun performVisibleTask(webViewTask: AbstractWebViewTask): WebViewTaskResult {
+    val loadable = webViewTask.loadable
+
     if (applicationVisibilityManager.isAppInBackground()) {
       // No point in doing anything here since there is most likely no activity currently alive
       // (unless the task supports headless mode)
@@ -126,33 +152,19 @@ class WebViewTaskManager(
         "success, waiting... (url: '${loadable.readableDescription}')"
     }
 
-    val webViewTaskResult = try {
-      withTimeout(5.minutes) { webViewTask.waitForResultWithTimeout() }
-    } catch (error: Throwable) {
-      val taskResult = WebViewTaskResult.Error(WebViewTaskException(error.message ?: error.errorMessageOrClassName()))
-      return taskResult
-    }
+    val webViewTaskResult = webViewTask.waitForResultWithTimeout()
 
     Logger.debug(TAG) {
       "enqueueWebViewTask(${webViewTask.taskId}) " +
         "success, waiting... done. Result: ${webViewTaskResult} (url: '${loadable.readableDescription}')"
     }
 
-    if (!webViewTask.uniqueTask && loadable is AbstractWebViewTask.Loadable.Url) {
-      _mutex.withLock {
-        val domainOrHost = loadable.url.domainOrHost()
-        val taskGroup = _taskGroups.remove(domainOrHost)
-        if (taskGroup != null) {
-          taskGroup.finishAll(webViewTaskResult)
-        }
-      }
-    }
-
     return webViewTaskResult
   }
 
   private suspend fun AbstractWebViewTask.waitForResultWithTimeout(): WebViewTaskResult {
-    return withTimeout(5.minutes) { invokerWaiter.await() }
+    return withTimeoutOrNull(5.minutes) { invokerWaiter.await() }
+      ?: WebViewTaskResult.Error(WebViewTaskException("Timeout"))
   }
 
   private class TaskGroup {

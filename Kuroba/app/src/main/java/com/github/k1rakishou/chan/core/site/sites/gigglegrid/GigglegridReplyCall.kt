@@ -3,6 +3,7 @@ package com.github.k1rakishou.chan.core.site.sites.gigglegrid
 import com.github.k1rakishou.chan.core.base.okhttp.interceptor.CloudFlareInterceptor
 import com.github.k1rakishou.chan.core.site.http.HttpCall
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
+import com.github.k1rakishou.chan.core.site.http.addOriginHeader
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.boolean
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.long
 import com.github.k1rakishou.chan.features.reply.data.Reply
@@ -42,6 +43,7 @@ class GigglegridReplyCall(
     requestBuilder
       .url(replyUrl)
       .post(requestBody)
+      .addOriginHeader(gigglegridSite.currentDomain)
       // Errors of the site have the same status codes and must get to parseReplyResponse()
       .tag(CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors::class.java, CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors)
 

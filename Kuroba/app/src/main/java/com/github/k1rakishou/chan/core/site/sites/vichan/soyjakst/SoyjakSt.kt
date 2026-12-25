@@ -5,6 +5,7 @@ import com.github.k1rakishou.chan.core.site.SiteConfiguration
 import com.github.k1rakishou.chan.core.site.SiteEndpoints
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanEndpoints
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanThumbnailUrls
 import com.github.k1rakishou.chan.core.site.limitations.ConstantAttachablesCount
 import com.github.k1rakishou.chan.core.site.limitations.ConstantMaxTotalSizeInfo
 import com.github.k1rakishou.chan.core.site.limitations.PostingLimitationConfig
@@ -40,6 +41,7 @@ class SoyjakSt : BaseVichanSite(
       add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "craft"), "minecraft"))
       add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "fnac"), "five nights at cobson's"))
       add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "nate"), "coals"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "date"), "dating"))
     }
   }
 
@@ -48,7 +50,11 @@ class SoyjakSt : BaseVichanSite(
   override val urlHandler by lazy { SoyjakStUrlHandler(this) }
   override val endpoints by lazy { SoyjakStEndpoints(this) }
   override val staticBoards = boards
-  override val actions: SiteActions by lazy { VichanFormActions(this) }
+  override val actions: SiteActions by lazy {
+    // The captcha of the site is its own and changes often, and CloudFlare may want to check the browser when posting
+    VichanFormActions(this, postsOnSitePage = true)
+  }
+
   // The real limits are unknown, the site will complain if there is too much
   override val postingLimitationConfig by lazy {
     PostingLimitationConfig(
@@ -65,6 +71,12 @@ class SoyjakSt : BaseVichanSite(
   class SoyjakStEndpoints(
     soyjakSt: SoyjakSt
   ) : VichanEndpoints(soyjakSt) {
+    private val thumbnailUrls = VichanThumbnailUrls()
+
+    override fun imageUrlCandidates(url: HttpUrl): List<HttpUrl> = thumbnailUrls.candidates(url)
+
+    override fun onImageUrlFound(url: HttpUrl, actualUrl: HttpUrl) = thumbnailUrls.onFound(url, actualUrl)
+
     override fun thumbnailUrl(
       boardDescriptor: BoardDescriptor,
       spoiler: Boolean,

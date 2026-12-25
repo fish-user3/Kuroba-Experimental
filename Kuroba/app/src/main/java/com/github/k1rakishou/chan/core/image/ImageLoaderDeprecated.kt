@@ -31,6 +31,7 @@ import com.github.k1rakishou.chan.core.cache.CacheFileType
 import com.github.k1rakishou.chan.core.cache.CacheHandler
 import com.github.k1rakishou.chan.core.cache.downloader.ChunkedMediaDownloader
 import com.github.k1rakishou.chan.core.helper.ImageLoaderFileManagerWrapper
+import com.github.k1rakishou.chan.core.image.loader.requestSiteImage
 import com.github.k1rakishou.chan.core.manager.ReplyManager
 import com.github.k1rakishou.chan.core.manager.ThreadDownloadManager
 import com.github.k1rakishou.chan.core.site.SiteResolver
@@ -47,7 +48,6 @@ import com.github.k1rakishou.common.isCoroutineCancellationException
 import com.github.k1rakishou.common.isExceptionImportant
 import com.github.k1rakishou.common.removeIfKt
 import com.github.k1rakishou.common.rethrowCancellationException
-import com.github.k1rakishou.common.suspendCall
 import com.github.k1rakishou.common.withLockNonCancellable
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.core_themes.ThemeEngine
@@ -68,8 +68,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -559,17 +559,7 @@ class ImageLoaderDeprecated(
     BackgroundUtils.ensureBackgroundThread()
 
     val site = siteResolver.findSiteForUrl(url)
-    val requestModifier = site?.requestModifier
-
-    val requestBuilder = Request.Builder()
-      .url(url)
-      .get()
-
-    if (site != null && requestModifier != null) {
-      requestModifier.modifyGenericRequest(site, requestBuilder)
-    }
-
-    val response = coilOkHttpClient.okHttpClient().suspendCall(requestBuilder.build())
+    val response = coilOkHttpClient.okHttpClient().requestSiteImage(site, url.toHttpUrl())
     if (!response.isSuccessful) {
       Logger.e(TAG, "loadFromNetworkInternalIntoFile() bad response code: ${response.code}")
 

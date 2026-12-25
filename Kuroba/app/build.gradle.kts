@@ -226,6 +226,11 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        // For the strings
+        unitTests.isIncludeAndroidResources = true
+    }
+
     lint {
         error += setOf(
             "MissingPermission",

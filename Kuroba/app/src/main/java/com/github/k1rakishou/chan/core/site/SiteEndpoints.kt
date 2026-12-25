@@ -26,6 +26,14 @@ interface SiteEndpoints {
     customSpoilers: Int,
     arg: Map<String, String>?
   ): HttpUrl?
+
+  /**
+   * For sites where the extension of a thumbnail can't be known in advance. Urls are tried in this order while the site
+   * responds with 404.
+   * */
+  fun imageUrlCandidates(url: HttpUrl): List<HttpUrl> = listOf(url)
+  fun onImageUrlFound(url: HttpUrl, actualUrl: HttpUrl) {}
+
   fun icon(icon: String, arg: Map<String, String>?): HttpUrl? = null
   fun boards(): HttpUrl? = null
   fun pages(board: ChanBoard): HttpUrl? = null

@@ -15,7 +15,6 @@ import com.github.k1rakishou.chan.utils.BackgroundUtils
 import com.github.k1rakishou.common.BadContentTypeException
 import com.github.k1rakishou.common.ModularResult
 import com.github.k1rakishou.common.errorMessageOrClassName
-import com.github.k1rakishou.common.suspendCall
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.fsaf.FileManager
 import com.github.k1rakishou.v2.KurobaSettings
@@ -24,7 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import okhttp3.Headers
-import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.File
 import java.io.IOException
 
@@ -148,17 +147,7 @@ class KurobaImageFromNetworkLoaderImpl(
     BackgroundUtils.ensureBackgroundThread()
 
     val site = siteResolver.findSiteForUrl(url)
-    val requestModifier = site?.requestModifier
-
-    val requestBuilder = Request.Builder()
-      .url(url)
-      .get()
-
-    if (site != null && requestModifier != null) {
-      requestModifier.modifyGenericRequest(site, requestBuilder)
-    }
-
-    val response = coilOkHttpClient.okHttpClient().suspendCall(requestBuilder.build())
+    val response = coilOkHttpClient.okHttpClient().requestSiteImage(site, url.toHttpUrl())
     if (!response.isSuccessful) {
       Logger.e(TAG, "loadFromNetworkInternalIntoFile() bad response code: ${response.code}")
 

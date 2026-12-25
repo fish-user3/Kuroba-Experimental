@@ -1,7 +1,7 @@
 package com.github.k1rakishou.chan.core.site.common
 
-import com.github.k1rakishou.chan.core.site.Site
 import com.github.k1rakishou.chan.core.site.http.HttpCall
+import com.github.k1rakishou.chan.core.site.http.addOriginHeader
 import com.github.k1rakishou.common.network.ProgressRequestBody.ProgressRequestListener
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -10,7 +10,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 
-abstract class MultipartHttpCall(site: Site) : HttpCall(site) {
+abstract class MultipartHttpCall(private val commonSite: CommonSite) : HttpCall(commonSite) {
   private val formBuilder = MultipartBody.Builder()
   private var url: HttpUrl? = null
 
@@ -50,6 +50,7 @@ abstract class MultipartHttpCall(site: Site) : HttpCall(site) {
     }
 
     requestBuilder.addHeader("Referer", referer)
+    requestBuilder.addOriginHeader(commonSite.currentDomain)
     requestBuilder.post(formBuilder.build())
     site.requestModifier.modifyHttpCall(this, requestBuilder)
   }

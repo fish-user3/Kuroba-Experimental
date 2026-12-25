@@ -1,6 +1,7 @@
 package com.github.k1rakishou.chan.core.site.sites.gigglegrid
 
 import com.github.k1rakishou.chan.core.base.okhttp.interceptor.CloudFlareInterceptor
+import com.github.k1rakishou.chan.core.site.http.addOriginHeader
 import com.github.k1rakishou.chan.core.site.http.limitedBodyString
 import com.github.k1rakishou.chan.core.site.http.withoutRedirects
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
@@ -160,7 +161,11 @@ class GigglegridPostingClient(
       if (body != null) {
         requestBuilder
           .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
-          .tag(CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors::class.java, CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors)
+          .addOriginHeader(baseUrl)
+          .tag(
+            CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors::class.java,
+            CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors
+          )
       }
 
       modifyRequest(requestBuilder)

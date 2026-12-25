@@ -2,7 +2,6 @@ package com.github.k1rakishou.chan.core.manager
 
 import androidx.annotation.GuardedBy
 import com.github.k1rakishou.chan.R
-import com.github.k1rakishou.chan.core.concurrency.RendezvousCoroutineExecutor
 import com.github.k1rakishou.chan.features.webview.WebViewTaskResult
 import com.github.k1rakishou.chan.features.webview.task.AbstractWebViewTask
 import com.github.k1rakishou.chan.features.webview.task.Chan8MoePowBlockTask
@@ -17,9 +16,12 @@ import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.util.concurrent.atomic.AtomicBoolean
 
 class FirewallBypassManager(
   private val appScope: CoroutineScope,
@@ -29,9 +31,11 @@ class FirewallBypassManager(
   @GuardedBy("itself")
   private val firewallSiteInfoMap = mutableMapOf<String, FirewallSiteInfo>()
   @GuardedBy("itself")
-  private val hostLastTimeCheck = mutableMapOf<String, Long>()
+  private val hostLastTimeCheck = mutableMapOf<String, LastCheck>()
 
-  private val rendezvousCoroutineExecutor = RendezvousCoroutineExecutor(appScope)
+  // All checks share the same WebView, so only one can be shown at a time. None of them can be skipped because there are
+  // requests waiting for them.
+  private val showScreenMutex = Mutex()
 
   suspend fun removeHostTimeCheckByChanDescriptor(chanDescriptor: ChanDescriptor) {
     siteManager.awaitUntilInitialized()
@@ -58,21 +62,18 @@ class FirewallBypassManager(
   ) {
     val domainOrHost = urlToOpen.domainOrHost()
 
-    val showShowFirewallBypassScreen = synchronized(firewallSiteInfoMap) {
-      val isCurrentlyShowing = firewallSiteInfoMap.get(domainOrHost)?.currentlyShowing == true
+    var lastCheckSucceeded = false
 
-      if (isCurrentlyShowing) {
-        firewallSiteInfoMap.get(domainOrHost)?.addWaiter(onFinished)
+    val showShowFirewallBypassScreen = synchronized(firewallSiteInfoMap) {
+      val existingSiteInfo = firewallSiteInfoMap[domainOrHost]
+      if (existingSiteInfo != null) {
+        existingSiteInfo.addWaiter(onFinished)
         return@synchronized ShowShowFirewallBypassScreen.WaitForExistingOne
       }
 
-      val firewallSiteInfo = FirewallSiteInfo(onFinished)
-      firewallSiteInfoMap[domainOrHost] = firewallSiteInfo
-
       val now = System.currentTimeMillis()
-      val lastTimeChecked = synchronized(hostLastTimeCheck) {
-        hostLastTimeCheck[domainOrHost] ?: 0L
-      }
+      val lastCheck = synchronized(hostLastTimeCheck) { hostLastTimeCheck[domainOrHost] }
+      val lastTimeChecked = lastCheck?.time ?: 0L
 
       if (now - lastTimeChecked < FIREWALL_CHECK_TIMEOUT_MS) {
         Logger.verbose(TAG) {
@@ -80,9 +81,12 @@ class FirewallBypassManager(
                   "(timeDelta: ${now - lastTimeChecked})"
         }
 
-        firewallSiteInfoMap.remove(domainOrHost)
+        // The request was sent with the old cookies while the check was finishing, it only needs to be sent again
+        lastCheckSucceeded = firewallType == FirewallType.Cloudflare && lastCheck?.success == true
         return@synchronized ShowShowFirewallBypassScreen.DoNotShow
       }
+
+      firewallSiteInfoMap[domainOrHost] = FirewallSiteInfo(onFinished)
 
       return@synchronized ShowShowFirewallBypassScreen.Show
     }
@@ -92,7 +96,7 @@ class FirewallBypassManager(
         return
       }
       ShowShowFirewallBypassScreen.DoNotShow -> {
-        onFinished.invoke(false)
+        onFinished.invoke(lastCheckSucceeded)
         return
       }
       ShowShowFirewallBypassScreen.Show -> {
@@ -104,14 +108,10 @@ class FirewallBypassManager(
       "onFirewallDetected(${firewallType}, '${urlToOpen}') Sending event to show SiteFirewallBypassController"
     }
 
-    rendezvousCoroutineExecutor.post {
+    appScope.launch(Dispatchers.Main) {
       var success = false
 
       try {
-        synchronized(firewallSiteInfoMap) {
-          firewallSiteInfoMap[domainOrHost]?.onStarted()
-        }
-
         Logger.debug(TAG) {
           "onFirewallDetected(${firewallType}, '${urlToOpen}') Waiting for result from SiteFirewallBypassController..."
         }
@@ -145,7 +145,7 @@ class FirewallBypassManager(
           }
         }
 
-        success = webViewTaskManager.performWebViewTask(webViewTask).isSuccess
+        success = showScreenMutex.withLock { webViewTaskManager.performWebViewTask(webViewTask).isSuccess }
 
         Logger.debug(TAG) {
           "onFirewallDetected(${firewallType}, '${urlToOpen}') Waiting for result from " +
@@ -164,7 +164,7 @@ class FirewallBypassManager(
             ?.onFinished(success)
 
           synchronized(hostLastTimeCheck) {
-            hostLastTimeCheck[domainOrHost] = System.currentTimeMillis()
+            hostLastTimeCheck[domainOrHost] = LastCheck(System.currentTimeMillis(), success)
           }
         }
       }
@@ -183,10 +183,6 @@ class FirewallBypassManager(
     @GuardedBy("this")
     private val waiters = mutableListOf<(Boolean) -> Unit>()
 
-    private val _currentlyShowing = AtomicBoolean(false)
-    val currentlyShowing: Boolean
-      get() = _currentlyShowing.get()
-
     init {
       waiters += waiter
     }
@@ -197,18 +193,16 @@ class FirewallBypassManager(
     }
 
     @Synchronized
-    fun onStarted() {
-      _currentlyShowing.set(true)
-    }
-
-    @Synchronized
     fun onFinished(success: Boolean) {
       waiters.forEach { waiter -> waiter.invoke(success) }
       waiters.clear()
-      _currentlyShowing.set(false)
     }
-
   }
+
+  private data class LastCheck(
+    val time: Long,
+    val success: Boolean
+  )
 
   companion object {
     private const val TAG = "FirewallBypassManager"

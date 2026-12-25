@@ -219,7 +219,8 @@ class Chan4ReportPostController(
           val isLoggedIn = siteManager.bySiteDescriptorAndActive(postDescriptor.siteDescriptor())
             ?.actions
             ?.isLoggedIn() == true
-          val captchaSolution = captchaHolder.consumeCaptchaSolution(postDescriptor.siteDescriptor()) as? CaptchaSolution.ChallengeWithSolution
+          val captchaSolution = captchaHolder.consumeCaptchaSolution(postDescriptor.siteDescriptor())
+            as? CaptchaSolution.ChallengeWithSolution
 
           val captchaInfo = when {
             isLoggedIn -> {

@@ -27,6 +27,7 @@ import okhttp3.Request
  */
 abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDomain) {
   override val enabled: Boolean = true
+
   // There is no /favicon.ico
   override val siteIconUrl: HttpUrl
     get() = currentDomain.newBuilder().addPathSegment("asset").addPathSegment(FAVICON_ASSET).build()

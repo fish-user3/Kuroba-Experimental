@@ -554,6 +554,7 @@ class SiteSettingsScreenBuilder(
 
   companion object {
     private const val TAG = "SiteSettingsScreenBuilder"
+
     // Is the same on every board, so just use the main one
     private const val REPORT_BOARD_CODE = "soy"
   }

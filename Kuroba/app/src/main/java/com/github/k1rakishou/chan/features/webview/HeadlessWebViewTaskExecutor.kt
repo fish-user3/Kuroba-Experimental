@@ -15,6 +15,7 @@ import android.webkit.WebViewClient
 import androidx.annotation.GuardedBy
 import com.github.k1rakishou.chan.features.webview.client.AbstractWebViewClient
 import com.github.k1rakishou.chan.features.webview.task.AbstractWebViewTask
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPageLoader
 import com.github.k1rakishou.chan.ui.globalstate.GlobalUiStateHolder
 import com.github.k1rakishou.chan.utils.BackgroundUtils
 import com.github.k1rakishou.common.resumeValueSafe
@@ -185,7 +186,10 @@ class HeadlessWebViewTaskExecutor(
   }
 
   private suspend fun createWebView(): WebView {
-    removeAllCookies()
+    if (!SitePostPageLoader.isPageOpened) {
+      // All WebViews share the cookies and the user would lose the captcha of the page
+      removeAllCookies()
+    }
 
     val webView = WebView(appContext, null, android.R.attr.webViewStyle)
     cookieManager.setAcceptCookie(true)

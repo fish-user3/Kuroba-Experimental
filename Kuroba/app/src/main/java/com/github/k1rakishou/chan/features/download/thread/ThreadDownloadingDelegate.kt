@@ -2,6 +2,7 @@ package com.github.k1rakishou.chan.features.download.thread
 
 import com.github.k1rakishou.chan.core.base.okhttp.DownloaderOkHttpClient
 import com.github.k1rakishou.chan.core.helper.ThreadDownloaderFileManagerWrapper
+import com.github.k1rakishou.chan.core.image.loader.requestSiteImage
 import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.manager.ThreadDownloadManager
 import com.github.k1rakishou.chan.core.site.SiteResolver
@@ -15,7 +16,6 @@ import com.github.k1rakishou.common.extractFileName
 import com.github.k1rakishou.common.isNotNullNorEmpty
 import com.github.k1rakishou.common.isOutOfDiskSpaceError
 import com.github.k1rakishou.common.parallelForEach
-import com.github.k1rakishou.common.suspendCall
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.fsaf.FileManager
 import com.github.k1rakishou.fsaf.file.AbstractFile
@@ -37,7 +37,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.internal.closeQuietly
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
@@ -407,17 +406,7 @@ class ThreadDownloadingDelegate(
     }
 
     val site = siteResolver.findSiteForUrl(imageUrl.toString())
-    val requestModifier = site?.requestModifier
-
-    val requestBuilder = Request.Builder()
-      .url(imageUrl)
-      .get()
-
-    if (site != null && requestModifier != null) {
-      requestModifier.modifyGenericRequest(site, requestBuilder)
-    }
-
-    val response = okHttpClient.suspendCall(requestBuilder.build())
+    val response = okHttpClient.requestSiteImage(site, imageUrl)
     if (!response.isSuccessful) {
       Logger.e(TAG, "downloadImage(isThumbnail=$isThumbnail, name=$name, imageUrl=$imageUrl) " +
         "bad response code: ${response.code}")

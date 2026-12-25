@@ -65,7 +65,7 @@ class VichanSiteReport(
       section("thread json") {
         val url = requireNotNull(site.endpoints.thread(threadDescriptor, SiteEndpoints.ContentType.Json, false))
         val body = get(url) ?: return@section
-        line(body.take(JSON_SNIPPET_LENGTH))
+        line(removeIpAddresses(body).take(JSON_SNIPPET_LENGTH))
         describeFiles(boardDescriptor, JsonParser.parseString(body).asJsonObject.getAsJsonArray("posts"))
       }
 
@@ -82,23 +82,23 @@ class VichanSiteReport(
   }
 
   private suspend fun describeFiles(boardDescriptor: BoardDescriptor, posts: JsonArray) {
-    val file = posts.map { post -> post.asJsonObject }.firstOrNull { post -> post.has("tim") && post.has("ext") }
-    if (file == null) {
-      line("no files")
-      return
-    }
+    val files = posts.map { post -> post.asJsonObject }
+      .filter { post -> post.has("tim") && post.has("ext") }
+      .distinctBy { post -> post.get("ext") }
+      .take(5)
+    line("files: ${files.size}")
+    files.forEach { file -> describeFile(boardDescriptor, file) }
+  }
 
-    line("file: ${describeFile(file)}")
+  private suspend fun describeFile(boardDescriptor: BoardDescriptor, file: JsonObject) {
+    val description = listOf("tim", "ext", "fpath", "extra_files").joinToString { name -> "$name=${file.get(name)}" }
+    line("file: ${description.take(ERROR_SNIPPET_LENGTH)}")
     val args = SiteEndpoints.makeArgument(
       "tim", file.get("tim").asString,
       "ext", file.get("ext").asString.removePrefix(".")
     )
     get(requireNotNull(site.endpoints.imageUrl(boardDescriptor, args)), readBody = false)
     get(requireNotNull(site.endpoints.thumbnailUrl(boardDescriptor, false, -1, args)), readBody = false)
-  }
-
-  private fun describeFile(file: JsonObject): String {
-    return listOf("tim", "ext", "fpath", "extra_files").joinToString { name -> "$name=${file.get(name)}" }
   }
 
   private suspend fun describePage(url: HttpUrl) {
@@ -110,7 +110,8 @@ class VichanSiteReport(
 
     val captcha = runCatching { VichanPostForm.parse(html, url).captcha }.getOrNull()
     if (captcha is VichanPostForm.Captcha.Text) {
-      line("captcha response: ${get(captcha.url)?.take(HTML_SNIPPET_LENGTH)}")
+      val fields = get(captcha.url)?.let { body -> runCatching { JsonParser.parseString(body).asJsonObject.keySet() }.getOrNull() }
+      line("captcha response fields: $fields")
     }
   }
 
@@ -128,7 +129,7 @@ class VichanSiteReport(
         .use { response ->
           line(
             "GET $url -> ${response.code}, type: ${response.header("Content-Type")}, " +
-              "server: ${response.header("Server")}, location: ${response.header("Location")}"
+              "server: ${response.header("Server")}, location: ${response.header("Location")?.substringBefore('?')}"
           )
 
           if (!readBody) {
@@ -164,7 +165,7 @@ class VichanSiteReport(
   }
 
   private fun line(text: String) {
-    output.append(text).append('\n')
+    output.append(removeIpAddresses(text)).append('\n')
   }
 
   companion object {
@@ -176,7 +177,7 @@ class VichanSiteReport(
 
     private val BOARD_LINK_REGEX = Regex("/([A-Za-z0-9_]+)/(index\\.html|catalog(\\.html)?)?")
     private val IPV4_REGEX = Regex("""\b\d{1,3}(\.\d{1,3}){3}\b""")
-    private val IPV6_REGEX = Regex("""\b[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{0,4}){3,7}\b""")
+    private val IPV6_REGEX = Regex("""\b[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{0,4}){3,7}\b|\b[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4})*::[0-9a-fA-F:]*""")
 
     internal fun removeIpAddresses(text: String): String {
       return text.replace(IPV4_REGEX, "[ip]").replace(IPV6_REGEX, "[ip]")
@@ -199,6 +200,11 @@ class VichanSiteReport(
           .take(100)
         appendLine("boards: $boards")
         appendLine("scripts: ${document.select("script[src]").map { it.attr("src") }.distinct().take(60)}")
+        val images = document.select("a[href] img[src]")
+          .map { image -> "${image.closest("a")?.attr("href")} (${image.attr("src")})" }
+          .distinct()
+          .take(40)
+        appendLine("images: $images")
         appendLine("forms: ${document.select("form").map { "${it.attr("name")} -> ${it.attr("action")}" }.distinct().take(10)}")
 
         val firstPost = document.selectFirst(".thread, .post, .opCard")?.clone()
@@ -224,6 +230,10 @@ class VichanSiteReport(
     }
 
     private fun hideValues(element: org.jsoup.nodes.Element) {
+      // Must be done before cutting the text, a part of an address would not be recognized
+      element.textNodes().toList().plus(element.select("*").flatMap { it.textNodes() }).forEach { node ->
+        node.text(removeIpAddresses(node.wholeText))
+      }
       element.select("input[value]:not([type=submit])").forEach { input ->
         input.attr("value", "(${input.attr("value").length} characters)")
       }
