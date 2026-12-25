@@ -25,6 +25,7 @@ import com.github.k1rakishou.chan.core.manager.ThreadFollowHistoryManager
 import com.github.k1rakishou.chan.core.manager.ThreadPostSearchManager
 import com.github.k1rakishou.chan.core.site.Site
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.features.album.AlbumViewController
 import com.github.k1rakishou.chan.features.drawer.MainControllerCallbacks
 import com.github.k1rakishou.chan.features.filters.FiltersController
@@ -392,13 +393,13 @@ abstract class ThreadController(
 
       requireNavController().presentController(chan4ReportPostController)
       return
-    } else if (site.descriptor.isDvach()) {
+    } else if (site.descriptor.isDvach() || site is BaseGigglegridSite) {
       dialogFactory.createSimpleDialogWithInput(
         context = context,
         titleText = getString(R.string.dvach_report_post_title, post.postDescriptor.userReadableString()),
         descriptionText = getString(R.string.dvach_report_post_description),
         inputType = DialogFactory.DialogInputType.String,
-        onValueEntered = { reason -> threadLayout.presenter.processDvachPostReport(reason, post, site) }
+        onValueEntered = { reason -> threadLayout.presenter.processPostReport(reason, post, site) }
       )
       return
     }

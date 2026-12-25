@@ -43,7 +43,9 @@ import com.github.k1rakishou.chan.core.site.http.report.PostReportResult
 import com.github.k1rakishou.chan.core.site.loader.ChanLoaderException
 import com.github.k1rakishou.chan.core.site.loader.ThreadLoadResult
 import com.github.k1rakishou.chan.core.site.loader.UnknownClientException
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.features.drawer.data.NavigationHistoryEntry
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLinkable
 import com.github.k1rakishou.chan.features.view.media.helper.MediaViewerGoToPostHelper
 import com.github.k1rakishou.chan.ui.adapter.PostAdapter.PostAdapterCallback
 import com.github.k1rakishou.chan.ui.adapter.PostsFilter
@@ -1785,6 +1787,15 @@ class ThreadPresenter @Inject constructor(
     } else {
       menu.add(createMenuItem(POST_OPTION_QUOTE, R.string.post_quote))
       menu.add(createMenuItem(POST_OPTION_QUOTE_TEXT, R.string.post_quote_text))
+
+      val boardFeatures = (site as? BaseGigglegridSite)?.features?.boardFeaturesOrNull(post.boardDescriptor.boardCode)
+      if (boardFeatures?.scoring == true) {
+        menu.add(createMenuItem(POST_OPTION_VOTE_UP, R.string.gigglegrid_vote_up))
+        menu.add(createMenuItem(POST_OPTION_VOTE_DOWN, R.string.gigglegrid_vote_down))
+      }
+      if (boardFeatures?.player == true && post.isOP()) {
+        menu.add(createMenuItem(POST_OPTION_PLAYER, R.string.gigglegrid_player))
+      }
     }
 
     if (site?.hasSiteFeature(SiteConfiguration.SiteFeature.PostReporting) == true) {
@@ -1897,6 +1908,14 @@ class ThreadPresenter @Inject constructor(
         POST_OPTION_QUOTE_TEXT -> {
           threadPresenterCallback?.quote(post, true)
         }
+        POST_OPTION_VOTE_UP,
+        POST_OPTION_VOTE_DOWN -> {
+          if (inPopup) {
+            threadPresenterCallback?.hidePostsPopup()
+          }
+          threadPresenterCallback?.insertVote(post.postDescriptor, up = index == POST_OPTION_VOTE_UP)
+        }
+        POST_OPTION_PLAYER -> threadPresenterCallback?.onGigglegridActionClicked(post, GigglegridLinkable.Action.OpenPlayer)
         POST_OPTION_INFO -> showPostInfo(post)
         POST_OPTION_LINKS -> {
           if (post.postComment.linkables.isNotEmpty()) {
@@ -2049,6 +2068,11 @@ class ThreadPresenter @Inject constructor(
 
       val currentThreadDescriptor = post.postDescriptor.descriptor as? ChanDescriptor.ThreadDescriptor
         ?: return@post
+
+      if (linkable is GigglegridLinkable) {
+        threadPresenterCallback?.onGigglegridActionClicked(post, linkable.action)
+        return@post
+      }
 
       val isExternalThread = post.postDescriptor.descriptor != currentDescriptor
 
@@ -2954,14 +2978,19 @@ class ThreadPresenter @Inject constructor(
     threadPresenterCallback?.onRestoreRemovedPostsClicked(chanDescriptor, selectedPosts)
   }
 
-  fun processDvachPostReport(reason: String, post: ChanPost, site: Site, retrying: Boolean = false) {
+  fun processPostReport(reason: String, post: ChanPost, site: Site, retrying: Boolean = false) {
     if (reason.isEmpty()) {
       showToast(context, R.string.dvach_report_post_reason_cannot_be_empty)
       return
     }
 
     launch {
-      val postReportData = PostReportData.Dvach(post.postDescriptor, reason)
+      val postReportData = if (site is BaseGigglegridSite) {
+        PostReportData.Gigglegrid(post.postDescriptor, reason)
+      } else {
+        PostReportData.Dvach(post.postDescriptor, reason)
+      }
+
       showToast(context, R.string.dvach_report_post_sending)
 
       when (val postReportResult = site.actions.reportPost(postReportData)) {
@@ -2982,7 +3011,7 @@ class ThreadPresenter @Inject constructor(
             autoReply = false,
             onFinished = { success ->
               if (success && !retrying) {
-                processDvachPostReport(
+                processPostReport(
                   reason = reason,
                   post = post,
                   site = site,
@@ -3070,6 +3099,8 @@ class ThreadPresenter @Inject constructor(
     fun highlightPost(postDescriptor: PostDescriptor?, blink: Boolean)
     fun quote(post: ChanPost, withText: Boolean)
     fun quote(postDescriptor: PostDescriptor, text: CharSequence)
+    fun insertVote(postDescriptor: PostDescriptor, up: Boolean)
+    fun onGigglegridActionClicked(post: ChanPost, action: GigglegridLinkable.Action)
     fun confirmPostDelete(post: ChanPost)
     fun showDeleting()
     fun hideDeleting(message: String)
@@ -3142,6 +3173,9 @@ class ThreadPresenter @Inject constructor(
     private const val POST_OPTION_REMOVE = 17
     private const val POST_OPTION_APPLY_THEME = 18
     private const val POST_OPTION_ADD_TO_NAV_HISTORY = 21
+    private const val POST_OPTION_VOTE_UP = 22
+    private const val POST_OPTION_VOTE_DOWN = 23
+    private const val POST_OPTION_PLAYER = 24
 
     private const val POST_OPTION_FILTER_TRIPCODE = 100
     private const val POST_OPTION_FILTER_NAME = 101

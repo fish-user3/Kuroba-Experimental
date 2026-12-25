@@ -6,7 +6,8 @@ enum class LoaderType(val arrayIndex: Int) {
   Chan4CloudFlareImagePreLoader(2),
   PostHighlightFilterLoader(3),
   ThirdEyeLoader(4),
-  InlineEmoteLoader(5);
+  InlineEmoteLoader(5),
+  GigglegridPostExtrasLoader(6);
 
   companion object {
     val COUNT = values().size

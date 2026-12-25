@@ -18,6 +18,7 @@ import com.github.k1rakishou.chan.core.concurrency.SerializedCoroutineExecutor
 import com.github.k1rakishou.chan.core.helper.ChanLoadProgressEvent
 import com.github.k1rakishou.chan.core.helper.ChanLoadProgressNotifier
 import com.github.k1rakishou.chan.core.helper.DialogFactory
+import com.github.k1rakishou.chan.core.loader.impl.GigglegridPostExtrasLoader
 import com.github.k1rakishou.chan.core.manager.ArchivesManager
 import com.github.k1rakishou.chan.core.manager.ChanThreadManager
 import com.github.k1rakishou.chan.core.manager.GlobalWindowInsetsManager
@@ -28,6 +29,12 @@ import com.github.k1rakishou.chan.core.presenter.ThreadPresenter
 import com.github.k1rakishou.chan.core.presenter.ThreadPresenter.ThreadPresenterCallback
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
 import com.github.k1rakishou.chan.core.site.loader.ChanLoaderException
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLinkable
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPlayerController
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPollController
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPostExtrasText
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridSitePageController
 import com.github.k1rakishou.chan.features.reencoding.ImageOptionsHelper
 import com.github.k1rakishou.chan.features.reencoding.ImageOptionsHelper.ImageReencodingHelperCallback
 import com.github.k1rakishou.chan.features.soundmedia.create.CreateSoundMediaController
@@ -101,6 +108,7 @@ import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
@@ -151,6 +159,8 @@ class ThreadLayout @JvmOverloads constructor(
   lateinit var snackbarManagerFactoryLazy: Lazy<SnackbarManagerFactory>
   @Inject
   lateinit var appResourcesLazy: Lazy<AppResources>
+  @Inject
+  lateinit var gigglegridPostExtrasLoaderLazy: Lazy<GigglegridPostExtrasLoader>
 
   private val themeEngine: ThemeEngine
     get() = themeEngineLazy.get()
@@ -662,7 +672,7 @@ class ThreadLayout @JvmOverloads constructor(
   }
 
   override fun clipboardPost(post: ChanPost) {
-    AndroidUtils.setClipboardContent("Post text", post.postComment.comment().toString())
+    AndroidUtils.setClipboardContent("Post text", GigglegridPostExtrasText.strip(post.postComment.comment()).toString())
     showToast(context, R.string.post_text_copied)
   }
 
@@ -882,6 +892,67 @@ class ThreadLayout @JvmOverloads constructor(
       openReplyInternal(true)
       threadListLayout.replyLayoutViewCallbacks.quote(postDescriptor, text)
     }, OPEN_REPLY_DELAY_MS)
+  }
+
+  override fun insertVote(postDescriptor: PostDescriptor, up: Boolean) {
+    if (!canOpenReplyLayout()) {
+      showToast(context, R.string.post_posting_is_not_supported)
+      return
+    }
+
+    postDelayed({
+      openReplyInternal(true)
+      threadListLayout.replyLayoutViewCallbacks.insertVote(postDescriptor.postNo, up)
+    }, OPEN_REPLY_DELAY_MS)
+  }
+
+  override fun onGigglegridActionClicked(post: ChanPost, action: GigglegridLinkable.Action) {
+    val postDescriptor = post.postDescriptor
+    val site = siteManager.bySiteDescriptorAndActive(postDescriptor.siteDescriptor()) as? BaseGigglegridSite
+      ?: return
+
+    when (action) {
+      GigglegridLinkable.Action.VoteUp -> insertVote(postDescriptor, up = true)
+      GigglegridLinkable.Action.VoteDown -> insertVote(postDescriptor, up = false)
+      GigglegridLinkable.Action.OpenSitePage -> openGigglegridSitePage(site, postDescriptor)
+      GigglegridLinkable.Action.OpenPlayer -> {
+        val controller = GigglegridPlayerController(
+          context = context,
+          features = site.features,
+          threadDescriptor = postDescriptor.threadDescriptor(),
+          openLink = { link -> openLink(link) },
+          openSitePage = { openGigglegridSitePage(site, postDescriptor) }
+        )
+        callback.presentController(controller, true)
+      }
+      GigglegridLinkable.Action.OpenPoll -> {
+        val controller = GigglegridPollController(
+          context = context,
+          features = site.features,
+          postDescriptor = postDescriptor,
+          solveCaptcha = { onFinished ->
+            showCaptchaController(postDescriptor.descriptor, ReplyMode.ReplyModeSendWithoutCaptcha, false, onFinished)
+          },
+          onPollUpdated = {
+            val updatedPost = chanThreadManager.getPost(postDescriptor)
+            if (updatedPost != null && gigglegridPostExtrasLoaderLazy.get().update(updatedPost, isCatalog = false)) {
+              coroutineScope.launch { onPostsUpdated(listOf(updatedPost)) }
+            }
+          }
+        )
+        callback.presentController(controller, true)
+      }
+    }
+  }
+
+  private fun openGigglegridSitePage(site: BaseGigglegridSite, postDescriptor: PostDescriptor) {
+    coroutineScope.launch {
+      val pageUrl = site.urlHandler.desktopUrl(postDescriptor.descriptor, postDescriptor.postNo, null)?.toHttpUrlOrNull()
+        ?: return@launch
+      val cookies = site.settings.postingCookies.get(pageUrl.host).orEmpty()
+
+      callback.presentController(GigglegridSitePageController(context, pageUrl, cookies), true)
+    }
   }
 
   override fun confirmPostDelete(post: ChanPost) {
