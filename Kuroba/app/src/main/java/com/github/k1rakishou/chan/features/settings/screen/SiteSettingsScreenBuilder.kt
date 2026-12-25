@@ -8,6 +8,9 @@ import com.github.k1rakishou.chan.core.manager.CompositeCatalogManager
 import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.site.Site
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
+import com.github.k1rakishou.chan.core.site.common.CommonSite
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanSiteReport
 import com.github.k1rakishou.chan.core.site.settings.SiteSetting
 import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4
 import com.github.k1rakishou.chan.features.login.LoginController
@@ -22,6 +25,7 @@ import com.github.k1rakishou.chan.features.webview.task.Chan4EmailVerificationRe
 import com.github.k1rakishou.chan.features.webview.task.Chan4EmailVerificationWebViewTask
 import com.github.k1rakishou.chan.ui.controller.dialog.KurobaComposeDialogController
 import com.github.k1rakishou.chan.ui.helper.AppResources
+import com.github.k1rakishou.common.AndroidUtils
 import com.github.k1rakishou.common.KurobaCookie
 import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.common.isNotNullNorBlank
@@ -111,6 +115,25 @@ class SiteSettingsScreenBuilder(
           }
         )
       )
+
+      val site = siteManager.bySiteDescriptorAndActive(siteDescriptor)
+      if (site is CommonSite && site.actions is VichanFormActions) {
+        addSetting(
+          SettingUiElement.Link(
+            composeKey = "copy_site_report",
+            title = { appResources.string(R.string.site_settings_copy_site_report) },
+            description = { appResources.string(R.string.site_settings_copy_site_report_description) },
+            callback = {
+              settingActions.showToast(appResources.string(R.string.site_settings_copy_site_report_started))
+
+              val report = VichanSiteReport(site, REPORT_BOARD_CODE).create()
+              AndroidUtils.setClipboardContent("Site report", report)
+
+              settingActions.showToast(appResources.string(R.string.site_settings_copy_site_report_done))
+            }
+          )
+        )
+      }
     }
   }
 
@@ -531,5 +554,7 @@ class SiteSettingsScreenBuilder(
 
   companion object {
     private const val TAG = "SiteSettingsScreenBuilder"
+    // Is the same on every board, so just use the main one
+    private const val REPORT_BOARD_CODE = "soy"
   }
 }

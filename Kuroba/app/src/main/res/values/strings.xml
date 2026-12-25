@@ -1011,6 +1011,10 @@ If you ever log out or if the passcode expires you will have to change reply mod
     <string name="site_settings_experimental_warning_high_res_cells">May become the reason of freezes while scrolling catalog/thread/album on old devices</string>
     <string name="site_settings_experimental_warning_custom_user_agent">May break some anti-bot checks, like CloudFlare/spur.us</string>
     <string name="site_settings_general_settings">General settings</string>
+    <string name="site_settings_copy_site_report">Copy site report</string>
+    <string name="site_settings_copy_site_report_description">Checks how the site works and copies the result, so that problems can be fixed. Doesn\'t include cookies. Stay on this screen and complete the verification if it shows up.</string>
+    <string name="site_settings_copy_site_report_started">Creating the report, stay on this screen…</string>
+    <string name="site_settings_copy_site_report_done">Site report copied, you can paste it now</string>
     <string name="site_settings_general_settings_setup_boards">Set up boards</string>
     <string name="site_settings_general_settings_setup_boards_description">%1$d board(s) added</string>
     <string name="site_settings_general_settings_setup_composite_catalogs_description">%1$d composite catalog(s) created</string>

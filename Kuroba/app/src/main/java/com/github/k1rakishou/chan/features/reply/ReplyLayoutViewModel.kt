@@ -16,6 +16,7 @@ import com.github.k1rakishou.chan.core.manager.BoardManager
 import com.github.k1rakishou.chan.core.manager.ReplyManager
 import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.repository.BoardFlagInfoRepository
+import com.github.k1rakishou.chan.core.site.SiteAuthentication
 import com.github.k1rakishou.chan.core.site.loader.ClientException
 import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4SiteSettings
 import com.github.k1rakishou.chan.core.usecase.ClearPostingCookies
@@ -408,11 +409,17 @@ class ReplyLayoutViewModel(
 
           var actualReplyMode = replyMode
           if (actualReplyMode == null) {
-            actualReplyMode = siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor())
-              ?.commonSettings
-              ?.lastUsedReplyMode
-              ?.read()
-              ?: ReplyMode.Unknown
+            val site = siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor())
+            val lastUsedReplyMode = site?.commonSettings?.lastUsedReplyMode
+            actualReplyMode = lastUsedReplyMode?.read() ?: ReplyMode.Unknown
+
+            // CaptchaFlow figures out by itself whether there is a captcha, so there is nothing to choose from
+            if (actualReplyMode == ReplyMode.Unknown
+              && site?.actions?.postAuthenticate()?.customCaptcha is SiteAuthentication.CustomCaptcha.FlowCaptcha
+            ) {
+              actualReplyMode = ReplyMode.ReplyModeSolveCaptchaManually
+              lastUsedReplyMode?.write(actualReplyMode)
+            }
           }
 
           success = enqueueNewReply(

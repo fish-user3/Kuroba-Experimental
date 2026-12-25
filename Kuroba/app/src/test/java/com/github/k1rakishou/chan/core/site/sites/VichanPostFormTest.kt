@@ -6,7 +6,9 @@ import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostForm
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanSiteReport
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -126,5 +128,22 @@ class VichanPostFormTest {
     }
     assertEquals(ReplyResponse.BanInfo.Banned, reply("""{"banned":true}""").banInfo)
     assertFalse(reply("<html>something else</html>", threadNo = 1L).posted)
+  }
+
+  @Test
+  fun `site report has no private data`() {
+    val html = """
+      <a href="/soy/index.html" title="soyjaks">soy</a><a href="https://other.example/x/">x</a>
+      <form name="post" action="/post.php"><input type="hidden" name="hash" value="secret1">
+      <textarea name="body">secret2</textarea><input type="submit" name="post" value="New Reply"></form>
+      <div id="new-captcha"><input name="token" value="secret3"></div>
+    """
+    val report = VichanSiteReport.describeHtml(Jsoup.parse(html, pageUrl.toString()))
+
+    assertFalse(report.contains("secret"))
+    assertTrue(report.contains("boards: [soy (soyjaks)]"))
+    assertTrue(report.contains("New Reply"))
+    assertTrue(report.contains("new-captcha"))
+    assertEquals("a [ip] b [ip] 12:30:45", VichanSiteReport.removeIpAddresses("a 1.2.3.4 b 2001:db8:0:1:2:3:4:5 12:30:45"))
   }
 }

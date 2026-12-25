@@ -215,7 +215,7 @@ open class AppConstants(
   companion object {
     private const val TAG = "AppConstants"
 
-    const val CLOUDFLARE_INTERCEPTOR_FIREWALL_BYPASS_MAX_WAIT_TIME_MILLIS = 30_000L
+    const val CLOUDFLARE_INTERCEPTOR_FIREWALL_BYPASS_MAX_WAIT_TIME_MILLIS = 180_000L
 
     // 10 percents of the app's available memory (not device's)
     private const val RAM_PERCENT_FOR_POSTS_CACHE = 10
