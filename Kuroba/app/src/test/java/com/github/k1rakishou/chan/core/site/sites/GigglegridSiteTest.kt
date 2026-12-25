@@ -9,6 +9,8 @@ import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridEndpoints
 import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakSt
 import com.github.k1rakishou.common.AppConstants
 import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
+import com.github.k1rakishou.model.data.post.ChanPostImageBuilder
+import com.github.k1rakishou.model.data.post.ChanPostImageType
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 import com.github.k1rakishou.model.data.post.ChanPostBuilder
@@ -110,5 +112,29 @@ class GigglegridSiteTest {
     fun readKey(name: String, reader: JsonReader, builder: ChanPostBuilder, endpoints: SiteEndpoints) {
       otherPostKey(name, reader, builder, null, endpoints)
     }
+  }
+
+  @Test
+  fun `soyjak st thumbnail names`() {
+    val soyjakSt = mock<SoyjakSt> { on { currentDomain } doReturn "https://soyjak.st".toHttpUrl() }
+    val endpoints = SoyjakSt.SoyjakStEndpoints(soyjakSt)
+    val board = BoardDescriptor.create("Soyjak.st", "soy")
+    fun url(thumbnail: String) = endpoints
+      .thumbnailUrl(board, false, -1, mapOf("tim" to "1a", "ext" to "png", "thumb" to thumbnail))
+      .toString()
+
+    assertEquals("https://soyjak.st/soy/thumb/1a-0.webp", url("1a-0.webp"))
+    listOf("", "spoiler", "../../x.webp", "https://example.com/x.webp").forEach { name ->
+      assertEquals("https://soyjak.st/soy/thumb/1a.png", url(name))
+    }
+  }
+
+  @Test
+  fun `types of attached files`() {
+    listOf("mov", "MOV", "mp4", "webm", "opus").forEach { extension ->
+      assertEquals(ChanPostImageType.MOVIE, ChanPostImageBuilder.getImageType(extension))
+    }
+    assertEquals(ChanPostImageType.OTHER, ChanPostImageBuilder.getImageType("txt"))
+    assertEquals(ChanPostImageType.STATIC, ChanPostImageBuilder.getImageType("png"))
   }
 }

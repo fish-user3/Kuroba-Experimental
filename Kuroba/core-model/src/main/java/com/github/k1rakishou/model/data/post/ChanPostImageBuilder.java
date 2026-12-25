@@ -7,6 +7,8 @@ import androidx.annotation.Nullable;
 import com.github.k1rakishou.common.StringUtils;
 import com.github.k1rakishou.model.data.descriptor.PostDescriptor;
 
+import java.util.Locale;
+
 import okhttp3.HttpUrl;
 
 public class ChanPostImageBuilder {
@@ -148,32 +150,51 @@ public class ChanPostImageBuilder {
             return ChanPostImageType.STATIC;
         }
 
-        if (extension.equals("gif")) {
-            return ChanPostImageType.GIF;
+        switch (extension.toLowerCase(Locale.ENGLISH)) {
+            case "gif":
+                return ChanPostImageType.GIF;
+            case "webm":
+            case "mp4":
+            case "mov":
+            case "m4v":
+            case "mkv":
+            case "avi":
+            case "3gp":
+            case "ogv":
+            case "mpg":
+            case "mpeg":
+            case "mp3":
+            case "m4a":
+            case "aac":
+            case "ogg":
+            case "oga":
+            case "opus":
+            case "wav":
+            case "weba":
+            case "flac":
+                return ChanPostImageType.MOVIE;
+            case "pdf":
+                return ChanPostImageType.PDF;
+            case "swf":
+                return ChanPostImageType.SWF;
+            case "txt":
+            case "zip":
+            case "rar":
+            case "7z":
+            case "gz":
+            case "tar":
+            case "epub":
+            case "djvu":
+            case "torrent":
+            case "json":
+            case "csv":
+            case "html":
+            case "mid":
+            case "midi":
+                return ChanPostImageType.OTHER;
+            default:
+                return ChanPostImageType.STATIC;
         }
-
-        if (extension.equals("webm")
-                || extension.equals("mp4")
-                || extension.equals("mp3")
-                || extension.equals("m4a")
-                || extension.equals("ogg")
-                || extension.equals("flac")) {
-            return ChanPostImageType.MOVIE;
-        }
-
-        if (extension.equals("pdf")) {
-            return ChanPostImageType.PDF;
-        }
-
-        if (extension.equals("swf")) {
-            return ChanPostImageType.SWF;
-        }
-
-        if ("txt".equalsIgnoreCase(extension)) {
-            return ChanPostImageType.TEXT;
-        }
-
-        return ChanPostImageType.STATIC;
     }
 
     @Override

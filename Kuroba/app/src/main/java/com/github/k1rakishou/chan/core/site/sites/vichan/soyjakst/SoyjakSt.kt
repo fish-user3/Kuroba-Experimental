@@ -42,6 +42,16 @@ class SoyjakSt : BaseVichanSite(
       add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "fnac"), "five nights at cobson's"))
       add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "nate"), "coals"))
       add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "date"), "dating"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "incel"), "internet celebrities"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "biz"), "business inquiries"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "fit"), "fitness, health and irl"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "r9k"), "robot9999"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "sude"), "soychan 2004"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "tech"), "soyence and technology"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "v"), "vidya games"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "x"), "paranormal/schizo"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "news"), "soy news"))
+      add(ChanBoard.create(BoardDescriptor.create(descriptor.siteName, "chive"), "archive"))
     }
   }
 
@@ -84,6 +94,15 @@ class SoyjakSt : BaseVichanSite(
       arg: Map<String, String>?
     ): HttpUrl {
       requireNotNull(arg)
+
+      val thumbnailName = arg.get("thumb")
+      if (thumbnailName != null && THUMBNAIL_NAME_REGEX.matches(thumbnailName)) {
+        return root.builder()
+          .s(boardDescriptor.boardCode)
+          .s("thumb")
+          .s(thumbnailName)
+          .url()
+      }
 
       val extension = when (arg.get("ext")) {
         "jpg", "jpeg", "gif", "webp" -> "." + arg.get("ext")
@@ -133,6 +152,7 @@ class SoyjakSt : BaseVichanSite(
   }
 
   companion object {
+    private val THUMBNAIL_NAME_REGEX = Regex("[A-Za-z0-9_-]+\\.(webp|jpg|jpeg|png|gif)")
     const val SITE_NAME: String = "Soyjak.st"
   }
 }

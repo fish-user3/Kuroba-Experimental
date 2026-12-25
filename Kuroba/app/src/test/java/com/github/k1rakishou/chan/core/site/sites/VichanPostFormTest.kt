@@ -42,6 +42,16 @@ class VichanPostFormTest {
   )
 
   @Test
+  fun `report has the parts of the scripts about posting`() {
+    val script = "a".repeat(5000) + "mccaptcha-container" + "b".repeat(5000) + "upload_voice" + "c".repeat(5000)
+    val snippets = VichanSiteReport.scriptSnippets(script)
+    assertTrue(snippets.contains("mccaptcha-container") && snippets.contains("upload_voice"))
+    assertTrue(snippets.length < 3200)
+    assertEquals("", VichanSiteReport.scriptSnippets("nothing here"))
+    assertTrue(VichanSiteReport.scriptSnippets("turnstile ".repeat(50_000)).length <= 15_000)
+  }
+
+  @Test
   fun `antispam fields`() {
     val form = parse("")
     assertEquals(mapOf("hash" to "abc", "antibot" to "def", "post" to "New Reply"), form.antispamFields)

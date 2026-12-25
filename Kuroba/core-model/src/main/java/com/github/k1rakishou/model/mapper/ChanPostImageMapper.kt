@@ -2,6 +2,7 @@ package com.github.k1rakishou.model.mapper
 
 import com.github.k1rakishou.model.data.descriptor.PostDescriptor
 import com.github.k1rakishou.model.data.post.ChanPostImage
+import com.github.k1rakishou.model.data.post.ChanPostImageBuilder
 import com.github.k1rakishou.model.entity.chan.post.ChanPostImageEntity
 
 object ChanPostImageMapper {
@@ -43,7 +44,8 @@ object ChanPostImageMapper {
       isInlined = chanPostImageEntity.isInlined,
       fileSize = chanPostImageEntity.fileSize,
       fileHash = chanPostImageEntity.fileHash,
-      type = chanPostImageEntity.type
+      // The posts may have been saved before the type of their files was known
+      type = chanPostImageEntity.extension?.let(ChanPostImageBuilder::getImageType) ?: chanPostImageEntity.type
     ).apply { setPostDescriptor(ownerPostDescriptor) }
   }
 

@@ -57,7 +57,7 @@ class SitePostPageTest {
 
   @Test
   fun `the text of the post can't get out of the script`() {
-    val script = SitePostPage.fillFormScript(mapOf("body" to "\"});alert(1);//</script>\n\u2028"), false)
+    val script = SitePostPage.fillFormScript(mapOf("body" to "\"});alert(1);//</script>\n\u2028"), false, false)
     assertFalse(script.contains("\"});alert(1)") && !script.contains("\\\"});alert(1)"))
     assertFalse(script.contains("</script>"))
     assertFalse(script.contains("\u2028"))

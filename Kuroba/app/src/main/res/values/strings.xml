@@ -527,7 +527,8 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_enter_text">Enter the text from the image (tap here to get another one)</string>
     <string name="flow_captcha_verifying">Verifying, this may take a while…</string>
     <string name="flow_captcha_post_on_site">Solve the captcha and send your post here.</string>
-    <string name="flow_captcha_post_on_site_with_files">Tap the file button to add your %1$d file(s), solve the captcha and send your post here.</string>
+    <string name="flow_captcha_post_on_site_with_files">Your %1$d file(s) are added automatically. Solve the captcha and send your post here.</string>
+    <string name="flow_captcha_attach_files_manually">Your files could not be added automatically. Tap the file button to add them, then solve the captcha and send your post here.</string>
     <string name="flow_captcha_confirm_files">Give these files to the page?</string>
     <string name="flow_captcha_post_was_sent">I sent it, close</string>
     <string name="flow_captcha_whole_page">Whole page</string>

@@ -24,6 +24,7 @@ import com.github.k1rakishou.model.data.post.ChanPostHttpIcon
 import com.github.k1rakishou.model.data.post.ChanPostImage
 import com.github.k1rakishou.model.data.post.ChanPostImageBuilder
 import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import org.jsoup.parser.Parser
 import java.io.IOException
 import java.io.InputStream
@@ -87,6 +88,7 @@ open class VichanApi(
     var fileSpoiler = false
     var fileName: String = ""
     var fileHash: String? = null
+    var fileThumbnail = ""
     val files: MutableList<ChanPostImage> = ArrayList()
 
     // Country flag
@@ -103,6 +105,7 @@ open class VichanApi(
         "name" -> builder.name(reader.nextString())
         "com" -> builder.comment(reader.nextString())
         "tim" -> fileId = reader.nextString()
+        "thumb" -> fileThumbnail = readThumbnailName(reader)
         "time" -> builder.setUnixTimestampSeconds(reader.nextLong())
         "ext" -> fileExt = reader.nextString().replace(".", "")
         "w" -> fileWidth = reader.nextInt()
@@ -158,7 +161,7 @@ open class VichanApi(
 
     // The file from between the other values.
     if (!fileId.isNullOrEmpty() && !fileExt.isNullOrEmpty()) {
-      val args = SiteEndpoints.makeArgument("tim", fileId, "ext", fileExt, "fpath", fpath.toString())
+      val args = SiteEndpoints.makeArgument("tim", fileId, "ext", fileExt, "fpath", fpath.toString(), "thumb", fileThumbnail)
       val customSpoilers = board?.customSpoilers ?: -1
 
       val image = ChanPostImageBuilder()
@@ -211,6 +214,15 @@ open class VichanApi(
     chanReaderProcessor.addPost(builder)
   }
 
+  private fun readThumbnailName(reader: JsonReader): String {
+    if (reader.peek() == JsonToken.STRING) {
+      return reader.nextString()
+    }
+
+    reader.skipValue()
+    return ""
+  }
+
   @Throws(IOException::class)
   protected open fun readPostImage(
     reader: JsonReader,
@@ -240,11 +252,13 @@ open class VichanApi(
     var fileSpoiler = false
     var fileName: String? = null
     var fileHash: String? = null
+    var fileThumbnail = ""
 
     while (reader.hasNext()) {
       when (reader.nextName()) {
         "fpath" -> fpath = reader.nextInt()
         "tim" -> fileId = reader.nextString()
+        "thumb" -> fileThumbnail = readThumbnailName(reader)
         "fsize" -> fileSize = reader.nextLong()
         "w" -> fileWidth = reader.nextInt()
         "h" -> fileHeight = reader.nextInt()
@@ -259,7 +273,7 @@ open class VichanApi(
     reader.endObject()
 
     if (fileId.isNotNullNorEmpty() && fileName.isNotNullNorEmpty() && fileExt.isNotNullNorEmpty()) {
-      val args = SiteEndpoints.makeArgument("tim", fileId, "ext", fileExt, "fpath", fpath.toString())
+      val args = SiteEndpoints.makeArgument("tim", fileId, "ext", fileExt, "fpath", fpath.toString(), "thumb", fileThumbnail)
       val customSpoilers = board?.customSpoilers ?: -1
 
       return ChanPostImageBuilder()

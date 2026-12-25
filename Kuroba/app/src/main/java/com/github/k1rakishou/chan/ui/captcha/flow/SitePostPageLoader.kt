@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.MimeTypeMap
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -15,11 +17,16 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.content.FileProvider
+import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.base.okhttp.interceptor.CloudFlareInterceptor
+import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.common.AndroidUtils
 import com.github.k1rakishou.common.CookieBuilder
+import com.github.k1rakishou.core_logger.Logger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,6 +50,7 @@ internal class SitePostPageLoader(
 ) {
   private val result = CompletableDeferred<SitePostPage.Result>()
   private var unusedFiles = listOf<Uri>()
+  private var pageScope: CoroutineScope? = null
 
   // Are changed on a background thread
   @Volatile
@@ -88,14 +96,18 @@ internal class SitePostPageLoader(
       webView.loadUrl(page.url.toString())
 
       return coroutineScope {
-        val pollJob = launch {
+        pageScope = this
+        launch {
           while (true) {
             delay(POLL_INTERVAL_MS)
             checkPostedWithoutReload()
           }
         }
 
-        result.await().also { pollJob.cancel() }
+        result.await().also {
+          pageScope = null
+          coroutineContext.cancelChildren()
+        }
       }
     } finally {
       openedPagesCount.decrementAndGet()
@@ -111,6 +123,75 @@ internal class SitePostPageLoader(
 
       return@mapIndexed FileProvider.getUriForFile(AndroidUtils.appContext, AndroidUtils.appFileProvider, file)
     }
+  }
+
+  /**
+   * The user has already chosen to send these files to this site. Only the main frame gets them.
+   * */
+  private suspend fun attachFiles() {
+    val files = page.files
+    if (files.sumOf { postFile -> postFile.file.length() } > MAX_ATTACHED_SIZE) {
+      onMessage(getString(R.string.flow_captcha_attach_files_manually))
+      return
+    }
+
+    val attached = try {
+      files.forEachIndexed { index, postFile -> sendFileToPage(index, postFile.file) }
+
+      val names = files.map { postFile -> SitePostPage.sanitizeFileName(postFile.name) }
+      val mimeTypes = names.map { name ->
+        val extension = name.substringAfterLast('.', "").lowercase()
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+      }
+      evaluate(SitePostPage.attachFilesScript(names, mimeTypes)) && filesAreAttached(names.size)
+    } catch (error: IOException) {
+      Logger.e(TAG, "Failed to attach the files", error)
+      false
+    }
+
+    if (!attached) {
+      onMessage(getString(R.string.flow_captcha_attach_files_manually))
+    }
+  }
+
+  private suspend fun filesAreAttached(count: Int): Boolean {
+    repeat(ATTACH_CHECKS) {
+      if (evaluate(SitePostPage.filesAttachedScript(count))) {
+        return true
+      }
+      delay(POLL_INTERVAL_MS)
+    }
+
+    return false
+  }
+
+  private suspend fun sendFileToPage(index: Int, file: File) {
+    withContext(Dispatchers.IO) { file.inputStream() }.use { stream ->
+      val buffer = ByteArray(FILE_PART_SIZE)
+      while (true) {
+        val part = withContext(Dispatchers.IO) {
+          val size = stream.read(buffer)
+          if (size <= 0) null else Base64.encodeToString(buffer, 0, size, Base64.NO_WRAP)
+        }
+
+        if (part == null) {
+          return
+        }
+        if (!evaluate(SitePostPage.filePartScript(index, part))) {
+          throw IOException("The page was changed")
+        }
+      }
+    }
+  }
+
+  private suspend fun evaluate(script: String): Boolean {
+    if (!isSitePage(webView.url)) {
+      return false
+    }
+
+    val scriptResult = CompletableDeferred<Boolean>()
+    webView.evaluateJavascript(script) { value -> scriptResult.complete(value == "true") }
+    return scriptResult.await()
   }
 
   private fun setupCookies() {
@@ -216,7 +297,11 @@ internal class SitePostPageLoader(
         return
       }
 
-      view.evaluateJavascript(SitePostPage.fillFormScript(page.fields, page.spoiler), null)
+      view.evaluateJavascript(SitePostPage.fillFormScript(page.fields, page.spoiler, page.files.isNotEmpty())) { filled ->
+        if (filled == "true" && page.files.isNotEmpty()) {
+          pageScope?.launch { attachFiles() }
+        }
+      }
     }
 
     // The page is also opened by its scripts after creating a thread without reloading
@@ -290,6 +375,10 @@ internal class SitePostPageLoader(
   }
 
   companion object {
+    private const val TAG = "SitePostPageLoader"
+    private const val MAX_ATTACHED_SIZE = 32L * 1024 * 1024
+    private const val FILE_PART_SIZE = 768 * 1024
+    private const val ATTACH_CHECKS = 10
     private const val POLL_INTERVAL_MS = 1000L
     private const val NEW_THREAD_REDIRECT_TIME_MS = 15_000L
     private const val MAX_MESSAGE_LENGTH = 300

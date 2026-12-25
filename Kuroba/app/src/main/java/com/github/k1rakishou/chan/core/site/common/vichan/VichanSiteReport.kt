@@ -54,12 +54,13 @@ class VichanSiteReport(
         ?.asLong
     }
 
+    var threadPage: Document? = null
     val no = threadNo
     if (no != null) {
       val threadDescriptor = ChanDescriptor.ThreadDescriptor.create(site.descriptor.siteName, boardCode, no)
 
       section("thread page") {
-        describePage(requireNotNull(site.urlHandler.desktopUrl(threadDescriptor, null, null)).toHttpUrl())
+        threadPage = describePage(requireNotNull(site.urlHandler.desktopUrl(threadDescriptor, null, null)).toHttpUrl())
       }
 
       section("thread json") {
@@ -76,6 +77,11 @@ class VichanSiteReport(
           }
         }
       }
+    }
+
+    val page = threadPage
+    if (page != null) {
+      section("post form scripts") { describeScripts(page) }
     }
 
     return@withContext removeIpAddresses(output.toString()).take(MAX_REPORT_LENGTH)
@@ -101,8 +107,8 @@ class VichanSiteReport(
     get(requireNotNull(site.endpoints.thumbnailUrl(boardDescriptor, false, -1, args)), readBody = false)
   }
 
-  private suspend fun describePage(url: HttpUrl) {
-    val html = get(url) ?: return
+  private suspend fun describePage(url: HttpUrl): Document? {
+    val html = get(url) ?: return null
     val document = Jsoup.parse(html, url.toString())
 
     line("parsed captcha: " + runCatching { VichanPostForm.parse(html, url).captcha }.getOrElse { it.toString() })
@@ -113,6 +119,27 @@ class VichanSiteReport(
       val fields = get(captcha.url)?.let { body -> runCatching { JsonParser.parseString(body).asJsonObject.keySet() }.getOrNull() }
       line("captcha response fields: $fields")
     }
+
+    return document
+  }
+
+  /**
+   * The captcha and the attachments are made by the scripts
+   * */
+  private suspend fun describeScripts(page: Document) {
+    val pageUrl = page.baseUri().toHttpUrl()
+    val urls = page.select("script[src]")
+      .mapNotNull { script -> script.absUrl("src").toHttpUrlOrNull() }
+      .filter { url -> url.host == pageUrl.host && url.isHttps == pageUrl.isHttps }
+      .distinct()
+
+    urls.filter { url -> POST_FORM_SCRIPT_REGEX.containsMatchIn(url.encodedPath) }
+      .take(MAX_SCRIPTS)
+      .forEach { url -> get(url)?.let { script -> line(script.take(SCRIPT_LENGTH)) } }
+
+    urls.filter { url -> BUNDLE_REGEX.containsMatchIn(url.encodedPath) }
+      .take(MAX_SCRIPTS)
+      .forEach { url -> get(url)?.let { script -> line(scriptSnippets(script)) } }
   }
 
   /**
@@ -173,7 +200,16 @@ class VichanSiteReport(
     private const val HTML_SNIPPET_LENGTH = 3000
     private const val FORM_LENGTH = 9000
     private const val ERROR_SNIPPET_LENGTH = 300
-    private const val MAX_REPORT_LENGTH = 80_000
+    private const val MAX_REPORT_LENGTH = 220_000
+    private const val SCRIPT_LENGTH = 30_000
+    private const val BUNDLE_SNIPPETS_LENGTH = 15_000
+    private const val SNIPPET_BEFORE = 300
+    private const val SNIPPET_AFTER = 1200
+    private const val MAX_SCRIPTS = 10
+
+    private val POST_FORM_SCRIPT_REGEX = Regex("/(load-captcha|postform|post_thread|file-selector)\\.js$")
+    private val BUNDLE_REGEX = Regex("/js/dist/[A-Za-z0-9_-]+\\.js$")
+    private val SNIPPET_REGEX = Regex("(?i)mccaptcha|captcha_guid|turnstile|upload[-_](voice|poll|oekaki|tegaki|embed)|MediaRecorder")
 
     private val BOARD_LINK_REGEX = Regex("/([A-Za-z0-9_]+)/(index\\.html|catalog(\\.html)?)?")
     private val IPV4_REGEX = Regex("""\b\d{1,3}(\.\d{1,3}){3}\b""")
@@ -181,6 +217,26 @@ class VichanSiteReport(
 
     internal fun removeIpAddresses(text: String): String {
       return text.replace(IPV4_REGEX, "[ip]").replace(IPV6_REGEX, "[ip]")
+    }
+
+    internal fun scriptSnippets(script: String): String {
+      val snippets = StringBuilder()
+      var end = 0
+
+      for (match in SNIPPET_REGEX.findAll(script)) {
+        if (match.range.first < end) {
+          continue
+        }
+
+        val start = maxOf(end, match.range.first - SNIPPET_BEFORE)
+        end = minOf(script.length, match.range.first + SNIPPET_AFTER)
+        snippets.append("[$start] ").append(script, start, end).append('\n')
+        if (snippets.length >= BUNDLE_SNIPPETS_LENGTH) {
+          break
+        }
+      }
+
+      return snippets.take(BUNDLE_SNIPPETS_LENGTH).toString()
     }
 
     internal fun describeHtml(document: Document): String {

@@ -54,25 +54,33 @@ class SitePostPage(
 
     private val FORM_ONLY_CSS = """
       html.kuroba-form-only .kuroba-hidden { display: none !important; }
-      html.kuroba-form-only body { margin: 0 !important; padding: 8px !important; }
+      html.kuroba-form-only body { margin: 0 !important; padding: 4px !important; }
       html.kuroba-form-only .kuroba-form { width: 100% !important; margin: 0 !important; text-align: left; }
-      html.kuroba-form-only .kuroba-form table { width: 100% !important; margin: 0 !important; }
-      :where(html.kuroba-form-only .kuroba-form) :where(th, td) { display: block; text-align: left; }
-      html.kuroba-form-only .kuroba-form :is(input, textarea, select, button) {
+      html.kuroba-form-only .kuroba-form table { width: 100% !important; margin: 0 !important; border-spacing: 0 !important; }
+      html.kuroba-form-only .kuroba-form th:not(.kuroba-hidden),
+      html.kuroba-form-only .kuroba-form td:not(.kuroba-hidden) {
+        display: block !important; width: auto !important; padding: 4px 0 !important; text-align: left !important;
+      }
+      html.kuroba-form-only .kuroba-form input, html.kuroba-form-only .kuroba-form textarea,
+      html.kuroba-form-only .kuroba-form select, html.kuroba-form-only .kuroba-form button {
         max-width: 100% !important; box-sizing: border-box !important; font-size: 16px !important;
       }
-      html.kuroba-form-only .kuroba-form :is(input[type="submit"], input[type="file"], button) { min-height: 44px; }
+      html.kuroba-form-only .kuroba-form input[type="submit"], html.kuroba-form-only .kuroba-form input[type="file"],
+      html.kuroba-form-only .kuroba-form button { min-height: 44px; }
       html.kuroba-form-only .kuroba-form textarea[name="body"] { width: 100% !important; height: 96px !important; }
     """.trimIndent()
 
-    fun fillFormScript(fields: Map<String, String>, spoiler: Boolean): String {
+    /**
+     * The result is "true" when the form was filled
+     * */
+    fun fillFormScript(fields: Map<String, String>, spoiler: Boolean, hasFiles: Boolean): String {
       // Gson escapes everything that could end the string or the script
       return """
-(function(fields, spoiler, css) {
-  if (window.__kurobaFilled) { return; }
+(function(fields, spoiler, hasFiles, css) {
+  if (window.__kurobaFilled) { return false; }
   var body = document.querySelector('form[name="post"] textarea[name="body"], textarea[name="body"]');
   var form = body && body.form;
-  if (!form) { return; }
+  if (!form) { return false; }
   window.__kurobaFilled = true;
   Object.keys(fields).forEach(function(name) {
     var input = form.querySelector('input[name="' + name + '"], textarea[name="' + name + '"]');
@@ -87,22 +95,88 @@ class SitePostPage(
   }
   document.addEventListener('ajax_after_post', function(event) { onPosted(event.detail); });
   if (window.jQuery) { window.jQuery(document).on('ajax_after_post', function(event, response) { onPosted(response); }); }
-  // Captchas may be outside of the form, everything that is added later (like their popups) is not hidden either
-  var keep = '[class*="captcha" i], [id*="captcha" i], [class*="challenge" i], [id*="challenge" i], [class*="turnstile" i]';
-  for (var node = form; node && node !== document.body; node = node.parentElement) {
-    Array.prototype.forEach.call(node.parentElement.children, function(sibling) {
-      if (sibling === node || sibling.matches(keep) || sibling.querySelector(keep)) { return; }
-      sibling.classList.add('kuroba-hidden');
+  var captcha = '[class*="captcha" i], [id*="captcha" i], input[name*="captcha" i]:not([type="hidden"]), ' +
+    '[class*="challenge" i], [id*="challenge" i], [class*="turnstile" i]';
+  var send = 'input[type="submit"], button[type="submit"]';
+  var files = hasFiles ? ', input[type="file"], .dropzone, .file-thumbs' : '';
+  // The rest of the form is only needed when there is something that we don't know about
+  var needed = document.querySelector(captcha) && form.querySelector(send) ? captcha + ', ' + send + files : null;
+  function hideOthers(parent, selector, except) {
+    Array.prototype.forEach.call(parent.children, function(child) {
+      if (child === except || child.matches(selector)) { return; }
+      if (child.querySelector(selector)) { hideOthers(child, selector); return; }
+      child.classList.add('kuroba-hidden');
     });
   }
+  // Captchas may be outside of the form
+  for (var node = form; node && node !== document.body; node = node.parentElement) {
+    hideOthers(node.parentElement, captcha, node);
+  }
+  if (needed) { hideOthers(form, needed); }
+  // Everything that is added to the page later (like popups) is not hidden, but its parents may be
+  new MutationObserver(function(mutations) {
+    mutations.forEach(function(mutation) {
+      Array.prototype.forEach.call(mutation.addedNodes, function(added) {
+        if (added.nodeType !== 1 || !(added.matches(captcha) || added.querySelector(captcha))) { return; }
+        for (var node = added; node; node = node.parentElement) { node.classList.remove('kuroba-hidden'); }
+      });
+    });
+  }).observe(document.body, { childList: true, subtree: true });
   form.classList.add('kuroba-form');
   var style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
   document.documentElement.classList.add('kuroba-form-only');
   window.scrollTo(0, 0);
-})(${gson.toJson(fields)}, $spoiler, ${gson.toJson(FORM_ONLY_CSS)});
+  return true;
+})(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(FORM_ONLY_CSS)});
       """.trim()
+    }
+
+    /**
+     * The files are sent to the page in parts, base64 has no characters that need to be escaped
+     * */
+    fun filePartScript(fileIndex: Int, base64Part: String): String {
+      return "((window.__kurobaFiles = window.__kurobaFiles || [])[$fileIndex] = " +
+        "window.__kurobaFiles[$fileIndex] || []).push('$base64Part'); true"
+    }
+
+    /**
+     * The result is "true" when the files were attached to the form
+     * */
+    fun attachFilesScript(names: List<String>, mimeTypes: List<String>): String {
+      return """
+(function(names, types) {
+  var parts = window.__kurobaFiles || [];
+  delete window.__kurobaFiles;
+  var input = document.querySelector('.kuroba-form input[type="file"]');
+  var dropzone = document.querySelector('.kuroba-form .dropzone');
+  if (!input && !dropzone) { return false; }
+  var transfer = new DataTransfer();
+  names.forEach(function(name, index) {
+    var bytes = (parts[index] || []).map(function(part) {
+      return Uint8Array.from(atob(part), function(char) { return char.charCodeAt(0); });
+    });
+    transfer.items.add(new File(bytes, name, { type: types[index] }));
+  });
+  if (dropzone) {
+    dropzone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    return true;
+  }
+  if (names.length > 1 && !input.multiple) { return false; }
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  return input.files.length === names.length;
+})(${gson.toJson(names)}, ${gson.toJson(mimeTypes)});
+      """.trim()
+    }
+
+    /**
+     * The result is "true" when the page has really taken the files that were dropped on it
+     * */
+    fun filesAttachedScript(count: Int): String {
+      return "(function() { var thumbs = document.querySelector('.kuroba-form .file-thumbs'); " +
+        "return !thumbs || thumbs.childElementCount >= $count; })()"
     }
 
     fun sanitizeFileName(name: String): String {

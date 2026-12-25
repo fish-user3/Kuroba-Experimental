@@ -6,7 +6,7 @@ enum class ChanPostImageType(val value: Int) {
   MOVIE(2),
   PDF(3),
   SWF(4),
-  TEXT(5);
+  OTHER(5);
 
   companion object {
     fun fromValue(value: Int): ChanPostImageType {
