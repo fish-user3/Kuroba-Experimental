@@ -8,9 +8,11 @@ import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -27,8 +29,12 @@ import com.github.k1rakishou.chan.core.repository.BoardFlagInfoRepository
 import com.github.k1rakishou.chan.core.site.PostFormatterButton
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.core.usecase.ClearPostingCookies
 import com.github.k1rakishou.chan.core.usecase.LoadBoardFlagsUseCase
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPostExtrasText
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyState
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyText
 import com.github.k1rakishou.chan.features.posting.PostResult
 import com.github.k1rakishou.chan.features.posting.PostingServiceDelegate
 import com.github.k1rakishou.chan.features.posting.PostingStatus
@@ -62,9 +68,11 @@ import com.github.k1rakishou.model.data.post.ChanPost
 import com.github.k1rakishou.v2.KurobaSettings
 import com.github.k1rakishou.v2.parameters.ReplyMode
 import dagger.Lazy
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
@@ -73,6 +81,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
+import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 @Stable
@@ -173,6 +183,9 @@ class ReplyLayoutState(
   private val _displayCaptchaPresolveButton = mutableStateOf(true)
   val displayCaptchaPresolveButton: State<Boolean>
     get() = _displayCaptchaPresolveButton
+
+  var gigglegridReplyState by mutableStateOf<GigglegridReplyState?>(null)
+    private set
 
   val isCatalogMode: Boolean
     get() = threadControllerType == ThreadControllerType.Catalog
@@ -474,9 +487,29 @@ class ReplyLayoutState(
     }
   }
 
+  fun insertEmote(slug: String) {
+    insertText { text, start, end -> GigglegridReplyText.insertEmote(text, start, end, slug) }
+  }
+
+  fun insertVote(postNo: Long, up: Boolean) {
+    insertText { text, start, end -> GigglegridReplyText.insertVote(text, start, end, postNo, up) }
+  }
+
+  private fun insertText(insert: (String, Int, Int) -> GigglegridReplyText.Result) {
+    val selection = replyTextState.selection
+    val result = insert(replyTextState.text.toString(), selection.min, selection.max)
+
+    replyTextState.edit {
+      replace(0, length, result.text)
+      this.selection = TextRange(result.cursor)
+    }
+
+    afterReplyTextChanged()
+  }
+
   fun quote(post: ChanPost, withText: Boolean) {
     val comment = if (withText) {
-      post.postComment.comment().toString()
+      GigglegridPostExtrasText.strip(post.postComment.comment()).toString()
     } else {
       null
     }
@@ -845,35 +878,7 @@ class ReplyLayoutState(
   fun pickMediaFromShareAction(uri: Uri) {
     filePickerExecutor.post {
       try {
-        val input = ShareFilePicker.ShareFilePickerInput(
-          notifyListeners = true,
-          dataUri = uri
-        )
-
-        val pickedFileResult = withContext(Dispatchers.IO) { imagePickHelper.pickFilesFromIncomingShare(input) }
-          .unwrap()
-
-        val replyFiles = when (pickedFileResult) {
-          is PickedFile.Failure -> throw pickedFileResult.reason
-          is PickedFile.Result -> pickedFileResult.replyFiles
-        }
-
-        replyFiles.forEach { replyFile ->
-          val replyFileMeta = replyFile.getReplyFileMeta().safeUnwrap { error ->
-            Logger.e(TAG, "pickMediaFromShareAction() imagePickHelper.pickRemoteMedia($chanDescriptor) getReplyFileMeta() error", error)
-            showErrorToast(error)
-            return@forEach
-          }
-
-          val maxAllowedFilesPerPost = replyLayoutHelper.getMaxAllowedFilesPerPost(chanDescriptor)
-          if (maxAllowedFilesPerPost != null && canAutoSelectFile(maxAllowedFilesPerPost).unwrap()) {
-            replyManager.updateFileSelection(
-              fileUuid = replyFileMeta.fileUuid,
-              selected = true,
-              notifyListeners = true
-            )
-          }
-        }
+        pickSharedMedia(uri)
 
         Logger.d(TAG, "pickMediaFromShareAction() success")
         showToast(appResources.string(R.string.reply_layout_share_file_pick_success))
@@ -884,6 +889,63 @@ class ReplyLayoutState(
         )
       }
     }
+  }
+
+  /**
+   * Attaches a [file] that was created by the app (a recording or a drawing) and deletes it.
+   * */
+  fun attachGeneratedFile(file: File) {
+    coroutineScope.launch {
+      try {
+        val replyFiles = pickSharedMedia(Uri.fromFile(file))
+        if (replyFiles.isEmpty()) {
+          throw IOException("Failed to attach ${file.name}")
+        }
+
+        showToast(appResources.string(R.string.reply_layout_share_file_pick_success))
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Throwable) {
+        Logger.error(TAG, error) { "attachGeneratedFile() error" }
+        showErrorToast(error)
+      } finally {
+        withContext(NonCancellable + Dispatchers.IO) { file.delete() }
+      }
+    }
+  }
+
+  private suspend fun pickSharedMedia(uri: Uri): List<ReplyFile> {
+    val input = ShareFilePicker.ShareFilePickerInput(
+      notifyListeners = true,
+      dataUri = uri
+    )
+
+    val pickedFileResult = withContext(Dispatchers.IO) { imagePickHelper.pickFilesFromIncomingShare(input) }
+      .unwrap()
+
+    val replyFiles = when (pickedFileResult) {
+      is PickedFile.Failure -> throw pickedFileResult.reason
+      is PickedFile.Result -> pickedFileResult.replyFiles
+    }
+
+    replyFiles.forEach { replyFile ->
+      val replyFileMeta = replyFile.getReplyFileMeta().safeUnwrap { error ->
+        Logger.e(TAG, "pickSharedMedia($chanDescriptor) getReplyFileMeta() error", error)
+        showErrorToast(error)
+        return@forEach
+      }
+
+      val maxAllowedFilesPerPost = replyLayoutHelper.getMaxAllowedFilesPerPost(chanDescriptor)
+      if (maxAllowedFilesPerPost != null && canAutoSelectFile(maxAllowedFilesPerPost).unwrap()) {
+        replyManager.updateFileSelection(
+          fileUuid = replyFileMeta.fileUuid,
+          selected = true,
+          notifyListeners = true
+        )
+      }
+    }
+
+    return replyFiles
   }
 
   fun onSendReplyStart() {
@@ -1146,10 +1208,20 @@ class ReplyLayoutState(
     }
 
     if (replyLayoutVisibility.isOpened() || replyLayoutVisibility.isExpanded()) {
+      loadGigglegridReplyState()
       updateHighlightedPosts()
     } else if (replyLayoutVisibility.isCollapsed()) {
       callbacks.highlightQuotes(emptySet())
     }
+  }
+
+  private fun loadGigglegridReplyState() {
+    if (gigglegridReplyState == null) {
+      gigglegridReplyState = (siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor()) as? BaseGigglegridSite)
+        ?.let { site -> GigglegridReplyState(site, chanDescriptor, coroutineScope) }
+    }
+
+    gigglegridReplyState?.load()
   }
 
   private fun updateReplyFieldHintText() {

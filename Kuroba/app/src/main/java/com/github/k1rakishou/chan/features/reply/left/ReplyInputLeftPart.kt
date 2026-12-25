@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyButtons
 import com.github.k1rakishou.chan.features.reply.ReplyLayoutViewModel
 import com.github.k1rakishou.chan.features.reply.data.ReplyFileAttachable
 import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutState
@@ -108,6 +109,15 @@ internal fun ReplyInputLeftPart(
     )
 
     Spacer(modifier = Modifier.height(4.dp))
+
+    replyLayoutState.gigglegridReplyState?.let { gigglegridReplyState ->
+      GigglegridReplyButtons(
+        replyLayoutEnabled = replyLayoutEnabled,
+        isNewThread = replyLayoutState.isCatalogMode,
+        state = gigglegridReplyState,
+        onButtonClicked = replyLayoutViewModel::onGigglegridButtonClicked
+      )
+    }
 
     ReplyAttachments(
       replyLayoutEnabled = replyLayoutEnabled,
