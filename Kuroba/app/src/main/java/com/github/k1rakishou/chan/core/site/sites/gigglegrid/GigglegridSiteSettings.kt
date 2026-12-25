@@ -30,4 +30,27 @@ class GigglegridSiteSettings(
       default = emptyMap()
     )
   }
+
+  /**
+   * Board code -> flags the user has picked, separated with spaces.
+   * */
+  private val lastUsedFlags by lazy {
+    KurobaMapSetting<String, String>(
+      database = dependencies.settingsDatabase,
+      kurobaSettingInfo = this,
+      moshi = dependencies.moshi,
+      mapperTo = { keyValue -> KurobaMapSetting.MapSettingEntry(keyValue.key, keyValue.value) },
+      mapperFrom = { entry -> KurobaMapSetting.KeyValue(entry.key, entry.value) },
+      key = KurobaSettingKey.Site.Gigglegrid.LastUsedFlags(siteDescriptor.siteName),
+      default = emptyMap()
+    )
+  }
+
+  suspend fun loadFlags(boardCode: String): List<String> {
+    return lastUsedFlags.get(boardCode).orEmpty().split(' ').filter { slug -> slug.isNotEmpty() }
+  }
+
+  suspend fun saveFlags(boardCode: String, flags: List<String>) {
+    lastUsedFlags.put(boardCode, flags.joinToString(separator = " "))
+  }
 }

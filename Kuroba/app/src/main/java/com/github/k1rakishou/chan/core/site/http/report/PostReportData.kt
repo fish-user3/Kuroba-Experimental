@@ -23,4 +23,9 @@ sealed class PostReportData {
     val postDescriptor: PostDescriptor,
     val message: String
   ) : PostReportData()
+
+  data class Gigglegrid(
+    val postDescriptor: PostDescriptor,
+    val reason: String
+  ) : PostReportData()
 }

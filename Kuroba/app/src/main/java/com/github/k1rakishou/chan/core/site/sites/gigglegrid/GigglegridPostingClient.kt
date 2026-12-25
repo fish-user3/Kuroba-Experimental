@@ -34,10 +34,21 @@ class GigglegridPostingClient(
   private val modifyRequest: (Request.Builder) -> Unit
 ) {
 
+  /**
+   * What the site has refused to do without a pass the last time (besides posting), the next pass is requested for it.
+   * */
+  @Volatile
+  private var refusedScope: String? = null
+
   suspend fun isPassRequired(isNewThread: Boolean): Boolean {
+    val postingScope = if (isNewThread) "post_thread" else "post_reply"
+    return isPassRequired(postingScope) || refusedScope?.let { scope -> isPassRequired(scope) } == true
+  }
+
+  private suspend fun isPassRequired(scope: String): Boolean {
     val url = apiUrl("block-bypass")
       .newBuilder()
-      .addQueryParameter("scope", if (isNewThread) "post_thread" else "post_reply")
+      .addQueryParameter("scope", scope)
       .build()
 
     val status = request(url)
@@ -101,6 +112,34 @@ class GigglegridPostingClient(
       ?: throw IOException("No post token in the response")
   }
 
+  /**
+   * @param scope is what the pass is needed for in case the site asks for one
+   * @throws ApiException when the site has refused the request
+   * */
+  suspend fun api(
+    method: String,
+    path: List<String>,
+    query: Map<String, String> = emptyMap(),
+    body: JsonObject? = null,
+    scope: String? = null,
+    maxResponseSize: Long = MAX_API_RESPONSE_SIZE
+  ): JsonObject {
+    val url = apiUrl(path).newBuilder()
+      .apply { query.forEach { (name, value) -> addQueryParameter(name, value) } }
+      .build()
+
+    try {
+      return request(url, body, method, maxResponseSize)
+        .also { if (scope != null && refusedScope == scope) refusedScope = null }
+    } catch (error: ApiException) {
+      if (error.isPassRequired && scope != null) {
+        refusedScope = scope
+      }
+
+      throw error
+    }
+  }
+
   suspend fun addCookies(requestBuilder: Request.Builder) {
     val cookies = cookieStorage.load(baseUrl.host)
     if (cookies.isNotNullNorBlank()) {
@@ -149,18 +188,28 @@ class GigglegridPostingClient(
     }
   }
 
-  private fun apiUrl(vararg segments: String): HttpUrl {
+  private fun apiUrl(vararg segments: String): HttpUrl = apiUrl(segments.asList())
+
+  private fun apiUrl(segments: List<String>): HttpUrl {
     val builder = baseUrl.newBuilder().addPathSegments("api/v1")
     segments.forEach { segment -> builder.addPathSegment(segment) }
     return builder.build()
   }
 
-  private suspend fun request(url: HttpUrl, body: JsonObject? = null): JsonObject {
+  private suspend fun request(
+    url: HttpUrl,
+    body: JsonObject? = null,
+    method: String = if (body == null) "GET" else "POST",
+    maxResponseSize: Long = MAX_API_RESPONSE_SIZE
+  ): JsonObject {
     return withContext(Dispatchers.IO) {
       val requestBuilder = Request.Builder().url(url)
-      if (body != null) {
+      if (method != "GET") {
+        val requestBody = body?.toString()?.toRequestBody(JSON_MEDIA_TYPE)
+          ?: "".toRequestBody(null).takeIf { method == "POST" }
+
         requestBuilder
-          .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+          .method(method, requestBody)
           .addOriginHeader(baseUrl)
           .tag(
             CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors::class.java,
@@ -177,10 +226,12 @@ class GigglegridPostingClient(
       client.suspendCall(requestBuilder.build()).use { response ->
         storeCookies(response)
 
-        val json = parseJsonObject(response.limitedBodyString())
+        val json = parseJsonObject(response.limitedBodyString(maxResponseSize))
         if (!response.isSuccessful || json == null) {
-          throw IOException(
-            json?.let { ApiError.fromJson(it) }?.message ?: "Bad response from the site (${response.code})"
+          val error = json?.let { ApiError.fromJson(it) }
+          throw ApiException(
+            code = error?.code,
+            message = error?.message?.take(MAX_ERROR_LENGTH) ?: "Bad response from the site (${response.code})"
           )
         }
 
@@ -195,6 +246,11 @@ class GigglegridPostingClient(
   }
 
   class Challenge(val challenge: String, val seed: String, val powParams: GigglegridPow.Params)
+
+  class ApiException(val code: String?, message: String) : IOException(message) {
+    val isPassRequired: Boolean
+      get() = code == "BLOCK_BYPASS_REQUIRED"
+  }
 
   data class ApiError(val code: String?, val message: String?) {
     companion object {
@@ -211,6 +267,8 @@ class GigglegridPostingClient(
 
   companion object {
     private const val MAX_COOKIES_LENGTH = 8192
+    private const val MAX_API_RESPONSE_SIZE = 4L * 1024 * 1024
+    private const val MAX_ERROR_LENGTH = 500
     private val COOKIE_NAME_REGEX = Regex("[A-Za-z0-9!#$%&'*+.^_`|~-]{1,256}")
     private val COOKIE_VALUE_REGEX = Regex("[\\x21-\\x3A\\x3C-\\x7E]{0,4096}")
     private val EXPIRED_COOKIE_REGEX = Regex(";\\s*max-age=(0|-\\d+)\\s*(;|$)", RegexOption.IGNORE_CASE)
@@ -226,6 +284,16 @@ class GigglegridPostingClient(
 
     private fun JsonObject?.primitive(name: String): JsonElement? {
       return this?.get(name)?.takeIf { element -> element.isJsonPrimitive }
+    }
+
+    fun JsonObject?.obj(name: String): JsonObject? {
+      return this?.get(name)?.takeIf { element -> element.isJsonObject }?.asJsonObject
+    }
+
+    fun JsonObject?.array(name: String): List<JsonObject> {
+      return this?.get(name)?.takeIf { element -> element.isJsonArray }?.asJsonArray
+        ?.mapNotNull { element -> element.takeIf { it.isJsonObject }?.asJsonObject }
+        ?: emptyList()
     }
 
     fun JsonObject?.string(name: String): String? = primitive(name)?.asString
