@@ -157,6 +157,9 @@ public class ChanPostImageBuilder {
                 || extension.equals("mp3")
                 || extension.equals("m4a")
                 || extension.equals("ogg")
+                || extension.equals("opus")
+                || extension.equals("wav")
+                || extension.equals("mov")
                 || extension.equals("flac")) {
             return ChanPostImageType.MOVIE;
         }
