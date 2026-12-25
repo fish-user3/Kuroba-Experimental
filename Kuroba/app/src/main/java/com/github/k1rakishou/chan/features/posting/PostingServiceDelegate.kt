@@ -1299,6 +1299,13 @@ class PostingServiceDelegate(
       replyResponse.threadNo
     }
 
+    if (threadNo <= 0L) {
+      // A new thread that is waiting for approval, there is nothing to open/bookmark yet
+      replyManager.readReply(prevChanDescriptor) { reply -> reply.resetAfterPosting() }
+      replyManager.deleteCachedDraftFromDisk(prevChanDescriptor)
+      return
+    }
+
     val newThreadDescriptor = ChanDescriptor.ThreadDescriptor.create(
       localSite.name,
       boardDescriptor.boardCode,

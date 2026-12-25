@@ -65,6 +65,21 @@ class GigglegridEndpoints(
       .url()
   }
 
+  override fun reply(chanDescriptor: ChanDescriptor): HttpUrl {
+    val threads = root.builder()
+      .s("api")
+      .s("v1")
+      .s("boards")
+      .s(chanDescriptor.boardCode())
+      .s("threads")
+
+    return when (chanDescriptor) {
+      is ChanDescriptor.CatalogDescriptor -> threads.url()
+      is ChanDescriptor.ThreadDescriptor -> threads.s(chanDescriptor.threadNo.toString()).s("replies").url()
+      is ChanDescriptor.CompositeCatalogDescriptor -> error("Can't post in $chanDescriptor")
+    }
+  }
+
   override fun boards(): HttpUrl {
     return root.builder().s("boards.json").url()
   }

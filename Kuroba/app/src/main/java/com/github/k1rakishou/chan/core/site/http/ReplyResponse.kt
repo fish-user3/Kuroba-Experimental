@@ -12,6 +12,14 @@ class ReplyResponse {
   @set:Synchronized
   var posted = false
 
+  /**
+   * The post was accepted but nobody can see it until a moderator approves it. [postNo] (and [threadNo] in case of a new
+   * thread) is not known.
+   * */
+  @get:Synchronized
+  @set:Synchronized
+  var pendingApproval = false
+
   @JvmField
   @get:Synchronized
   @set:Synchronized
@@ -90,7 +98,9 @@ class ReplyResponse {
     other.requireAuthentication,
     other.additionalResponseData,
     other.rateLimitInfo,
-  )
+  ) {
+    this.pendingApproval = other.pendingApproval
+  }
 
   constructor(
     posted: Boolean,
@@ -154,6 +164,7 @@ class ReplyResponse {
   override fun toString(): String {
     return "ReplyResponse{" +
       "posted=" + posted +
+      ", pendingApproval=" + pendingApproval +
       ", errorMessage='" + errorMessageShort + '\'' +
       ", siteDescriptor=" + siteDescriptor +
       ", boardCode='" + boardCode + '\'' +

@@ -1,7 +1,13 @@
 package com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst
 
+import com.github.k1rakishou.chan.core.site.SiteActions
+import com.github.k1rakishou.chan.core.site.SiteConfiguration
 import com.github.k1rakishou.chan.core.site.SiteEndpoints
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanEndpoints
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
+import com.github.k1rakishou.chan.core.site.limitations.ConstantAttachablesCount
+import com.github.k1rakishou.chan.core.site.limitations.ConstantMaxTotalSizeInfo
+import com.github.k1rakishou.chan.core.site.limitations.PostingLimitationConfig
 import com.github.k1rakishou.chan.core.site.sites.vichan.BaseVichanSite
 import com.github.k1rakishou.model.data.board.ChanBoard
 import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
@@ -42,6 +48,19 @@ class SoyjakSt : BaseVichanSite(
   override val urlHandler by lazy { SoyjakStUrlHandler(this) }
   override val endpoints by lazy { SoyjakStEndpoints(this) }
   override val staticBoards = boards
+  override val actions: SiteActions by lazy { VichanFormActions(this) }
+  // The real limits are unknown, the site will complain if there is too much
+  override val postingLimitationConfig by lazy {
+    PostingLimitationConfig(
+      postMaxAttachables = ConstantAttachablesCount(4),
+      postMaxAttachablesTotalSize = ConstantMaxTotalSizeInfo(50L * 1000 * 1000)
+    )
+  }
+
+  override fun hasSiteFeature(siteFeature: SiteConfiguration.SiteFeature): Boolean {
+    return super.hasSiteFeature(siteFeature)
+      || siteFeature == SiteConfiguration.SiteFeature.Posting
+  }
 
   class SoyjakStEndpoints(
     soyjakSt: SoyjakSt
@@ -80,11 +99,6 @@ class SoyjakSt : BaseVichanSite(
   }
 
   class SoyjakStUrlHandler(soyjakSt: SoyjakSt) : CommonSiteUrlHandler(soyjakSt) {
-    // Old links still point to the previous domain
-    override fun respondsTo(url: HttpUrl): Boolean {
-      return super.respondsTo(url) || url.host.removePrefix("www.") == OLD_HOST
-    }
-
     override fun desktopUrl(chanDescriptor: ChanDescriptor, postNo: Long?, postSubNo: Long?): String? {
       when (chanDescriptor) {
         is CatalogDescriptor -> {
@@ -107,7 +121,6 @@ class SoyjakSt : BaseVichanSite(
   }
 
   companion object {
-    private const val OLD_HOST = "soyjak.party"
     const val SITE_NAME: String = "Soyjak.st"
   }
 }

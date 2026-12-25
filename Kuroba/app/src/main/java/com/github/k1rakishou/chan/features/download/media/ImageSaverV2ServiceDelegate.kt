@@ -792,8 +792,8 @@ class ImageSaverV2ServiceDelegate(
         var duplicateId = 1
 
         while (true) {
-          val fileNameNoExtension = StringUtils.removeExtensionFromFileName(fileName)
-          val extension = StringUtils.extractFileNameExtension(fileName)
+          val fileNameNoExtension = StringUtils.removeExtensionFromFileName(resultFileName)
+          val extension = StringUtils.extractFileNameExtension(resultFileName)
           val newResultFile = resultDir.clone(FileSegment("${fileNameNoExtension}_($duplicateId).$extension"))
 
           if (!fileManager.exists(newResultFile)) {

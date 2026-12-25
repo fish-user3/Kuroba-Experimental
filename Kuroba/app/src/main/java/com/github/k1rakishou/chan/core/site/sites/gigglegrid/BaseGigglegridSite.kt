@@ -7,17 +7,23 @@ import com.github.k1rakishou.chan.core.site.SiteEndpoints
 import com.github.k1rakishou.chan.core.site.SiteUrlHandler
 import com.github.k1rakishou.chan.core.site.common.CommonSite
 import com.github.k1rakishou.chan.core.site.common.DefaultPostParser
+import com.github.k1rakishou.chan.core.site.http.HttpCall
+import com.github.k1rakishou.chan.core.site.limitations.ConstantAttachablesCount
+import com.github.k1rakishou.chan.core.site.limitations.ConstantMaxTotalSizeInfo
+import com.github.k1rakishou.chan.core.site.limitations.PostingLimitationConfig
 import com.github.k1rakishou.chan.core.site.parser.PostParser
 import com.github.k1rakishou.chan.core.site.parser.SiteApi
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.site.SiteBoards
+import com.github.k1rakishou.v2.parameters.ReplyMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import okhttp3.HttpUrl
 import okhttp3.Request
 
 /**
- * "Gigglegrid Next" engine. It provides a read-only 4chan compatible JSON API.
+ * "Gigglegrid Next" engine. Reading is done through its 4chan compatible JSON API, posting through its own API.
  */
 abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDomain) {
   override val enabled: Boolean = true
@@ -30,6 +36,24 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
     enabled = true,
     siteSendsCorrectFileSizeInBytes = true
   )
+  override val postingLimitationConfig by lazy {
+    PostingLimitationConfig(
+      postMaxAttachables = ConstantAttachablesCount(MAX_FILES_PER_POST),
+      postMaxAttachablesTotalSize = ConstantMaxTotalSizeInfo(MAX_FILES_PER_POST * MAX_FILE_SIZE)
+    )
+  }
+  override val settings by lazy { GigglegridSiteSettings(descriptor, dependencies) }
+  val postingClient by lazy {
+    GigglegridPostingClient(
+      baseUrl = currentDomain,
+      cookieStorage = object : GigglegridPostingClient.CookieStorage {
+        override suspend fun load(host: String): String? = settings.postingCookies.get(host)
+        override suspend fun save(host: String, cookies: String) = settings.postingCookies.put(host, cookies)
+      },
+      okHttpClient = { proxiedOkHttpClient.okHttpClient() },
+      modifyRequest = { requestBuilder -> requestModifier.modifyGenericRequest(this, requestBuilder) }
+    )
+  }
   override val urlHandler: SiteUrlHandler by lazy { GigglegridUrlHandler(this) }
   override val endpoints: SiteEndpoints by lazy { GigglegridEndpoints(this) }
   override val api: SiteApi by lazy { GigglegridApi(this) }
@@ -42,7 +66,35 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
     )
   }
 
-  private class GigglegridActions(site: CommonSite) : CommonActions(site) {
+  override fun hasSiteFeature(siteFeature: SiteConfiguration.SiteFeature): Boolean {
+    return super.hasSiteFeature(siteFeature)
+      || siteFeature == SiteConfiguration.SiteFeature.Posting
+  }
+
+  private class GigglegridActions(private val gigglegridSite: BaseGigglegridSite) : CommonActions(gigglegridSite) {
+    private val captchaFlow = GigglegridCaptchaFlow(gigglegridSite)
+
+    override suspend fun post(replyChanDescriptor: ChanDescriptor, replyMode: ReplyMode): Flow<SiteActions.PostResult> {
+      val replyUrl = requireNotNull(site.endpoints.reply(replyChanDescriptor))
+
+      val replyCall = GigglegridReplyCall(gigglegridSite, replyChanDescriptor, replyUrl)
+
+      return site.httpCallManager.makePostHttpCallWithProgress(replyCall, replyChanDescriptor)
+        .map { result ->
+          when (result) {
+            is HttpCall.HttpCallWithProgressResult.Success -> {
+              SiteActions.PostResult.PostComplete(result.httpCall.replyResponse)
+            }
+            is HttpCall.HttpCallWithProgressResult.Progress -> {
+              SiteActions.PostResult.UploadingProgress(result.fileIndex, result.totalFiles, result.percent)
+            }
+            is HttpCall.HttpCallWithProgressResult.Fail -> {
+              SiteActions.PostResult.PostError(result.error)
+            }
+          }
+        }
+    }
+
     override suspend fun boards(): Flow<SiteBoards> {
       val siteBoards = GigglegridBoardsRequest(
         siteDescriptor = site.descriptor,
@@ -57,7 +109,7 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
     }
 
     override fun postAuthenticate(): SiteAuthentication {
-      return SiteAuthentication.fromNone()
+      return SiteAuthentication.customCaptcha(SiteAuthentication.CustomCaptcha.FlowCaptcha(captchaFlow))
     }
   }
 
@@ -87,6 +139,8 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
   }
 
   companion object {
+    private const val MAX_FILES_PER_POST = 8
+    private const val MAX_FILE_SIZE = 20L * 1024 * 1024
     private const val FAVICON_ASSET = "9b1ec7cf37ed5ddbd58802e75a15c63ceb3b1f0b8c9fe9fa2966dc5d39fa4242"
   }
 }

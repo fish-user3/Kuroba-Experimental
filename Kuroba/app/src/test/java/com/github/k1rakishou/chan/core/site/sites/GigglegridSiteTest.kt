@@ -98,13 +98,12 @@ class GigglegridSiteTest {
   }
 
   @Test
-  fun `soyjak st opens links to the old domain`() {
+  fun `soyjak st does not trust the abandoned soyjak party domain`() {
     val soyjakSt = mock<SoyjakSt> { on { currentDomain } doReturn "https://soyjak.st".toHttpUrl() }
     val urlHandler = SoyjakSt.SoyjakStUrlHandler(soyjakSt)
 
     assertTrue(urlHandler.respondsTo("https://soyjak.st/soy/thread/1.html".toHttpUrl()))
-    assertTrue(urlHandler.respondsTo("https://soyjak.party/soy/thread/1.html".toHttpUrl()))
-    assertFalse(urlHandler.respondsTo("https://chud.win/chud/thread/1".toHttpUrl()))
+    assertFalse(urlHandler.respondsTo("https://soyjak.party/soy/thread/1.html".toHttpUrl()))
   }
 
   private class TestApi(site: CommonSite) : GigglegridApi(site) {

@@ -22,6 +22,11 @@ import kotlinx.coroutines.withContext
 import org.joda.time.DateTimeZone
 import org.joda.time.format.DateTimeFormatterBuilder
 import org.joda.time.format.ISODateTimeFormat
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Entities
+import org.jsoup.nodes.TextNode
+import org.jsoup.safety.Safelist
 import java.io.File
 import java.util.TimeZone
 import java.util.regex.Pattern
@@ -172,16 +177,16 @@ class ExportDownloadedThreadAsHtmlUseCase(
         "ORIGINAL_POST_FILES",
         "REGULAR_POST_FILES" -> formatPostFiles(chanPost)
         "THREAD_SUBJECT" -> {
-          chanPost.subject ?: ""
+          escapeHtml(chanPost.subject)
         }
         "POSTER_NAME" -> {
-          chanPost.tripcode ?: ""
+          escapeHtml(chanPost.tripcode)
         }
         "DATE_TIME_FORMATTED" -> {
           DATE_TIME_PRINTER.print(chanPost.timestamp * 1000L)
         }
         "POST_COMMENT" -> {
-          chanPost.postComment.originalUnparsedComment ?: ""
+          sanitizeCommentHtml(chanPost.postComment.originalUnparsedComment)
         }
         else -> error("Unknown template parameter: ${templateParam}")
       }
@@ -230,14 +235,14 @@ class ExportDownloadedThreadAsHtmlUseCase(
         val templateValue = when (templateParam) {
           "POST_NO" -> chanPost.postDescriptor.postNo.toString()
           "FILE_NAME_WEIGHT_DIMENS" -> {
-            val fileName = chanPostImage.formatFullOriginalFileName() ?: ""
+            val fileName = escapeHtml(chanPostImage.formatFullOriginalFileName()?.toString())
             val weight = ChanPostUtils.getReadableFileSize(chanPostImage.size)
             val dimens = "${chanPostImage.imageWidth}x${chanPostImage.imageHeight}"
 
             "${fileName}, $weight, $dimens"
           }
-          "FULL_IMAGE_NAME" -> chanPostImage.imageUrl?.extractFileName() ?: ""
-          "THUMBNAIL_NAME" -> chanPostImage.actualThumbnailUrl?.extractFileName() ?: ""
+          "FULL_IMAGE_NAME" -> escapeHtml(chanPostImage.imageUrl?.extractFileName())
+          "THUMBNAIL_NAME" -> escapeHtml(chanPostImage.actualThumbnailUrl?.extractFileName())
           "FILE_WEIGHT" -> ChanPostUtils.getReadableFileSize(chanPostImage.size)
           else -> error("Unknown template parameter: ${templateParam}")
         }
@@ -278,11 +283,36 @@ class ExportDownloadedThreadAsHtmlUseCase(
       .toFormatter()
       .withZone(DateTimeZone.forTimeZone(TimeZone.getDefault()))
 
+    // The exported page only needs its own css and media files, everything else (scripts first of all) is blocked
+    private const val EXPORT_CSP = "default-src 'none'; img-src 'self' file: data:; " +
+      "style-src 'self' file: 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+
+    // Everything in a post is controlled by the poster or by the site, so it must never end up in the page as is
+    internal fun escapeHtml(text: CharSequence?): String {
+      return Entities.escape(text?.toString() ?: "")
+    }
+
+    internal fun sanitizeCommentHtml(comment: String?): String {
+      val document = Jsoup.parseBodyFragment(comment ?: "")
+      // Inline images (emotes) are not exported, keep their text
+      document.select("img[alt]").forEach { img -> img.replaceWith(TextNode(img.attr("alt"))) }
+
+      return Jsoup.clean(document.outputSettings(NO_PRETTY_PRINT).body().html(), "", COMMENT_SAFELIST, NO_PRETTY_PRINT)
+    }
+
+    private val NO_PRETTY_PRINT = Document.OutputSettings().prettyPrint(false)
+    private val COMMENT_SAFELIST = Safelist()
+      .addTags("a", "b", "blockquote", "br", "code", "div", "em", "i", "p", "pre", "s", "span", "strong", "sub", "sup", "u")
+      .addAttributes(":all", "class")
+      .addAttributes("a", "href")
+      .addProtocols("a", "href", "http", "https", "#")
+
     private const val HTML_TEMPLATE_START = """
 <!DOCTYPE html>
 <head>
    <link rel="stylesheet" title="switch" href="tomorrow.css">
    <meta charset="utf-8">
+   <meta http-equiv="Content-Security-Policy" content="$EXPORT_CSP">
 <body class="is_thread">
    <form name="delform" id="delform">
       <div class="board">

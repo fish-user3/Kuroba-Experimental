@@ -86,6 +86,7 @@ import com.github.k1rakishou.chan.ui.activity.StartActivity
 import com.github.k1rakishou.chan.ui.adapter.PostAdapter
 import com.github.k1rakishou.chan.ui.captcha.chan4.Chan4CaptchaLayout
 import com.github.k1rakishou.chan.ui.captcha.dvach.DvachCaptchaLayout
+import com.github.k1rakishou.chan.ui.captcha.flow.FlowCaptchaLayout
 import com.github.k1rakishou.chan.ui.captcha.lynxchan.LynxchanCaptchaLayout
 import com.github.k1rakishou.chan.ui.cell.CardPostCell
 import com.github.k1rakishou.chan.ui.cell.PostCell
@@ -348,6 +349,7 @@ interface ActivityComponent : ActivityDependencies {
   fun inject(mediaViewerLeftActionStrip: MediaViewerLeftActionStrip)
   fun inject(dvachCaptchaLayout: DvachCaptchaLayout)
   fun inject(chan4CaptchaLayout: Chan4CaptchaLayout)
+  fun inject(flowCaptchaLayout: FlowCaptchaLayout)
   fun inject(lynxchanCaptchaLayout: LynxchanCaptchaLayout)
   fun inject(mrSkeletonLayout: MrSkeletonLayout)
   fun inject(floatingControllerLinearContainer: FloatingControllerLinearContainer)

@@ -521,6 +521,12 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="reply_comment_button_strikethrough_tag">[st]</string>
     <string name="reply_proxy_list_is_dirty_message">You recently changed your proxy list and didn\'t restart the app. There is a possibility that the next post you make will use a wrong proxy or no proxy at all (that depends on what you\'ve changed). Restart the app to make sure everything works as expected.</string>
     <string name="reply_flag_format">Flag: %1$s</string>
+    <string name="reply_post_is_waiting_for_approval">Your post was sent. It will show up once a moderator approves it.</string>
+    <string name="flow_captcha_checking">Checking whether the captcha is required…</string>
+    <string name="flow_captcha_solve">Solve the captcha to be able to post</string>
+    <string name="flow_captcha_enter_text">Enter the text from the image (tap here to get another one)</string>
+    <string name="flow_captcha_verifying">Verifying, this may take a while…</string>
+    <string name="flow_captcha_error">%1$s\n\nTap here to try again.</string>
     <string name="reply_captcha_failure">Captcha failure</string>
     <string name="reply_mode_solve_captcha_and_post">Solve captcha and post</string>
     <string name="reply_mode_attempt_post_without_captcha">Attempt to post without captcha</string>

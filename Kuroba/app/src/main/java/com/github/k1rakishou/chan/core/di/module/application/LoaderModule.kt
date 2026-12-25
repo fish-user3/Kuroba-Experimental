@@ -1,10 +1,13 @@
 package com.github.k1rakishou.chan.core.di.module.application
 
+import android.content.Context
 import com.github.k1rakishou.chan.core.base.okhttp.ProxiedOkHttpClient
 import com.github.k1rakishou.chan.core.cache.CacheHandler
 import com.github.k1rakishou.chan.core.cache.downloader.ChunkedMediaDownloader
 import com.github.k1rakishou.chan.core.helper.FilterEngine
+import com.github.k1rakishou.chan.core.image.loader.KurobaImageLoader
 import com.github.k1rakishou.chan.core.loader.impl.Chan4CloudFlareImagePreloader
+import com.github.k1rakishou.chan.core.loader.impl.InlineEmoteLoader
 import com.github.k1rakishou.chan.core.loader.impl.PostExtraContentLoader
 import com.github.k1rakishou.chan.core.loader.impl.PostHighlightFilterLoader
 import com.github.k1rakishou.chan.core.loader.impl.PrefetchLoader
@@ -19,6 +22,7 @@ import com.github.k1rakishou.chan.core.manager.ChanThreadManager
 import com.github.k1rakishou.chan.core.manager.PostFilterHighlightManager
 import com.github.k1rakishou.chan.core.manager.PostFilterManager
 import com.github.k1rakishou.chan.core.manager.PrefetchStateManager
+import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.manager.ThirdEyeManager
 import com.github.k1rakishou.chan.core.manager.ThreadDownloadManager
 import com.github.k1rakishou.common.AppConstants
@@ -53,6 +57,26 @@ class LoaderModule {
       archivesManager,
       prefetchStateManager,
       threadDownloadManager
+    )
+  }
+
+  @Provides
+  @Singleton
+  fun provideInlineEmoteLoader(
+    appContext: Context,
+    kurobaSettings: KurobaSettings,
+    chanThreadManager: Lazy<ChanThreadManager>,
+    siteManager: Lazy<SiteManager>,
+    kurobaImageLoader: Lazy<KurobaImageLoader>
+  ): InlineEmoteLoader {
+    deps("InlineEmoteLoader")
+
+    return InlineEmoteLoader(
+      appContext,
+      kurobaSettings,
+      chanThreadManager,
+      siteManager,
+      kurobaImageLoader
     )
   }
 

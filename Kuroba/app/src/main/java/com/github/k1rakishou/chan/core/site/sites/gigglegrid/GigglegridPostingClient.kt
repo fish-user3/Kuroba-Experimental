@@ -1,0 +1,220 @@
+package com.github.k1rakishou.chan.core.site.sites.gigglegrid
+
+import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
+import com.github.k1rakishou.common.CookieBuilder
+import com.github.k1rakishou.common.addOrReplaceCookieHeader
+import com.github.k1rakishou.common.isNotNullNorBlank
+import com.github.k1rakishou.common.suspendCall
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+
+/**
+ * Everything that has to be done before a post can be sent: the "block bypass" pass (captcha + proof-of-work, good for
+ * multiple posts, stored in a cookie) and the post token.
+ * */
+class GigglegridPostingClient(
+  private val baseUrl: HttpUrl,
+  private val cookieStorage: CookieStorage,
+  private val okHttpClient: () -> OkHttpClient,
+  private val modifyRequest: (Request.Builder) -> Unit
+) {
+
+  suspend fun isPassRequired(isNewThread: Boolean): Boolean {
+    val url = apiUrl("block-bypass")
+      .newBuilder()
+      .addQueryParameter("scope", if (isNewThread) "post_thread" else "post_reply")
+      .build()
+
+    val status = request(url)
+    return status.boolean("enabled") && status.boolean("required") && !status.boolean("valid")
+  }
+
+  /**
+   * @return null if there is no captcha
+   * */
+  suspend fun captchaWidget(): CaptchaWidget? {
+    val blockBypass = request(apiUrl("site-config")).get("block_bypass")
+      ?.takeIf { element -> element.isJsonObject }
+      ?.asJsonObject
+      ?: throw IOException("The site didn't send captcha info")
+
+    val provider = when (val name = blockBypass.string("captcha_provider")) {
+      "none" -> return null
+      "hcaptcha" -> CaptchaWidget.Provider.HCaptcha
+      "turnstile" -> CaptchaWidget.Provider.Turnstile
+      else -> throw IOException("The site uses an unknown captcha: '${name?.take(32)}'")
+    }
+
+    return CaptchaWidget(provider, blockBypass.string("captcha_site_key") ?: "")
+  }
+
+  suspend fun startChallenge(captchaToken: String?): Challenge {
+    val body = JsonObject()
+    if (captchaToken != null) {
+      body.addProperty("captcha_token", captchaToken)
+    }
+
+    val response = request(apiUrl("block-bypass", "captcha"), body)
+    val pow = response.get("pow")
+      ?.takeIf { element -> element.isJsonObject }
+      ?.asJsonObject
+
+    return Challenge(
+      challenge = response.string("challenge") ?: throw IOException("No challenge in the response"),
+      seed = response.string("seed") ?: throw IOException("No seed in the response"),
+      powParams = GigglegridPow.Params(
+        memoryKib = pow.int("memory_kib"),
+        iterations = pow.int("iterations"),
+        subProofs = pow.int("sub_proofs"),
+        bits = pow.int("bits")
+      )
+    )
+  }
+
+  suspend fun finishChallenge(challenge: Challenge, solutions: List<String>) {
+    val body = JsonObject()
+    body.addProperty("challenge", challenge.challenge)
+    body.add("solutions", JsonArray().also { array -> solutions.forEach { solution -> array.add(solution) } })
+
+    if (!request(apiUrl("block-bypass"), body).boolean("valid")) {
+      throw IOException("The site didn't accept the verification")
+    }
+  }
+
+  suspend fun postToken(): String {
+    return request(apiUrl("post-token")).string("token")
+      ?: throw IOException("No post token in the response")
+  }
+
+  suspend fun addCookies(requestBuilder: Request.Builder) {
+    val cookies = cookieStorage.load(baseUrl.host)
+    if (cookies.isNotNullNorBlank()) {
+      requestBuilder.addOrReplaceCookieHeader(cookies)
+    }
+  }
+
+  suspend fun storeCookies(response: Response) {
+    if (response.request.url.host != baseUrl.host) {
+      return
+    }
+
+    val setCookieHeaders = response.headers("Set-Cookie")
+    if (setCookieHeaders.isEmpty()) {
+      return
+    }
+
+    val oldCookies = cookieStorage.load(baseUrl.host)
+    val cookieBuilder = CookieBuilder(oldCookies)
+
+    setCookieHeaders.forEach { header ->
+      val name = header.substringBefore('=').trim()
+      val value = header.substringBefore(';').substringAfter('=', "").trim()
+
+      // Those are handled by CloudFlareInterceptor
+      if (name.isEmpty() || name.contains(';') || name.startsWith("cf_") || name.startsWith("__cf")) {
+        return@forEach
+      }
+
+      if (value.isEmpty()) {
+        val namesToKeep = cookieBuilder.cookieParts().map { cookie -> cookie.key }.filter { key -> key != name }
+        cookieBuilder.retainAllIn(namesToKeep)
+      } else {
+        cookieBuilder.addOrReplace(name, value)
+      }
+    }
+
+    val newCookies = cookieBuilder.build()
+    if (newCookies != oldCookies) {
+      cookieStorage.save(baseUrl.host, newCookies)
+    }
+  }
+
+  private fun apiUrl(vararg segments: String): HttpUrl {
+    val builder = baseUrl.newBuilder().addPathSegments("api/v1")
+    segments.forEach { segment -> builder.addPathSegment(segment) }
+    return builder.build()
+  }
+
+  private suspend fun request(url: HttpUrl, body: JsonObject? = null): JsonObject {
+    return withContext(Dispatchers.IO) {
+      val requestBuilder = Request.Builder().url(url)
+      if (body != null) {
+        requestBuilder.post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+      }
+
+      modifyRequest(requestBuilder)
+      addCookies(requestBuilder)
+
+      // The cookies must not end up on some other host
+      val client = okHttpClient().newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+      client.suspendCall(requestBuilder.build()).use { response ->
+        storeCookies(response)
+
+        val json = parseJsonObject(response.body.string())
+        if (!response.isSuccessful || json == null) {
+          throw IOException(
+            json?.let { ApiError.fromJson(it) }?.message ?: "Bad response from the site (${response.code})"
+          )
+        }
+
+        return@use json
+      }
+    }
+  }
+
+  interface CookieStorage {
+    suspend fun load(host: String): String?
+    suspend fun save(host: String, cookies: String)
+  }
+
+  class Challenge(val challenge: String, val seed: String, val powParams: GigglegridPow.Params)
+
+  data class ApiError(val code: String?, val message: String?) {
+    companion object {
+      fun fromJson(json: JsonObject): ApiError? {
+        val error = json.get("error")
+          ?.takeIf { element -> element.isJsonObject }
+          ?.asJsonObject
+          ?: return null
+
+        return ApiError(error.string("code"), error.string("message"))
+      }
+    }
+  }
+
+  companion object {
+    val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+    fun parseJsonObject(json: String): JsonObject? {
+      return try {
+        JsonParser.parseString(json).takeIf { element -> element.isJsonObject }?.asJsonObject
+      } catch (ignored: Throwable) {
+        null
+      }
+    }
+
+    private fun JsonObject?.primitive(name: String): JsonElement? {
+      return this?.get(name)?.takeIf { element -> element.isJsonPrimitive }
+    }
+
+    fun JsonObject?.string(name: String): String? = primitive(name)?.asString
+    fun JsonObject?.boolean(name: String): Boolean = primitive(name)?.asBoolean ?: false
+    fun JsonObject?.long(name: String): Long = primitive(name)?.asString?.toLongOrNull() ?: 0L
+    private fun JsonObject?.int(name: String): Int = primitive(name)?.asString?.toIntOrNull() ?: 0
+  }
+}

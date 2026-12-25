@@ -68,11 +68,20 @@ class GigglegridBoardsRequest(
       }
     }
 
+    if (board.code?.matches(BOARD_CODE_REGEX) != true) {
+      // Board codes are used in file paths so don't trust the server
+      return null
+    }
+
     if (board.hasMissingInfo()) {
       // Invalid data, ignore
       return null
     }
 
     return board.toChanBoard(boardManager.byBoardDescriptor(board.boardDescriptor()))
+  }
+
+  companion object {
+    private val BOARD_CODE_REGEX = Regex("[A-Za-z0-9_]+")
   }
 }

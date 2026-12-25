@@ -53,6 +53,7 @@ import java.io.File
 import java.util.Locale
 
 object AppModuleAndroidUtils {
+  private val ALLOWED_LINK_SCHEMES = setOf("http", "https", "mailto", "magnet")
   private const val TAG = "AppModuleAndroidUtils"
 
   private const val ReleaseSignature = "86242978CF53C34361A8C962D0A57107AEB70E10631AE13EB5B006C0CF673FA9"
@@ -168,6 +169,13 @@ object AppModuleAndroidUtils {
   fun openLink(link: String?) {
     if (link == null || TextUtils.isEmpty(link)) {
       d(TAG, "openLink() link is empty")
+      showToast(application, getString(R.string.open_link_failed_url, link), Toast.LENGTH_LONG)
+      return
+    }
+
+    // Links come from posts, don't let them start arbitrary apps
+    if (Uri.parse(link.trim()).scheme?.lowercase() !in ALLOWED_LINK_SCHEMES) {
+      d(TAG, "openLink() scheme is not allowed")
       showToast(application, getString(R.string.open_link_failed_url, link), Toast.LENGTH_LONG)
       return
     }

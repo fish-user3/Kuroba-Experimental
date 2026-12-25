@@ -14,6 +14,7 @@ import com.github.k1rakishou.chan.ui.captcha.AuthenticationLayoutCallback
 import com.github.k1rakishou.chan.ui.captcha.AuthenticationLayoutInterface
 import com.github.k1rakishou.chan.ui.captcha.chan4.Chan4CaptchaLayout
 import com.github.k1rakishou.chan.ui.captcha.dvach.DvachCaptchaLayout
+import com.github.k1rakishou.chan.ui.captcha.flow.FlowCaptchaLayout
 import com.github.k1rakishou.chan.ui.captcha.lynxchan.LynxchanCaptchaLayout
 import com.github.k1rakishou.chan.ui.controller.base.BaseFloatingController
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils
@@ -164,6 +165,19 @@ class CaptchaContainerController(
         )
 
         view.layoutParams = params
+
+        return view
+      }
+      is SiteAuthentication.CustomCaptcha.FlowCaptcha -> {
+        val view = FlowCaptchaLayout(
+          context = context,
+          chanDescriptor = chanDescriptor
+        )
+
+        view.layoutParams = FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT
+        )
 
         return view
       }

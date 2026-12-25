@@ -1391,6 +1391,16 @@ class ReplyLayoutState(
       replyResponse.threadNo
     }
 
+    if (replyResponse.pendingApproval) {
+      showToast(appResources.string(R.string.reply_post_is_waiting_for_approval))
+
+      if (threadNo <= 0L) {
+        hideDialog()
+        collapseReplyLayout()
+        return
+      }
+    }
+
     val newThreadDescriptor = ChanDescriptor.ThreadDescriptor.create(
       siteName = localSite.name,
       boardCode = boardDescriptor.boardCode,

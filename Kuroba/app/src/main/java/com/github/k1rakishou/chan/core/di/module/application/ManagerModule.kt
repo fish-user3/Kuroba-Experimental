@@ -16,6 +16,7 @@ import com.github.k1rakishou.chan.core.helper.ThreadDownloaderFileManagerWrapper
 import com.github.k1rakishou.chan.core.image.ImageLoaderDeprecated
 import com.github.k1rakishou.chan.core.loader.OnDemandContentLoader
 import com.github.k1rakishou.chan.core.loader.impl.Chan4CloudFlareImagePreloader
+import com.github.k1rakishou.chan.core.loader.impl.InlineEmoteLoader
 import com.github.k1rakishou.chan.core.loader.impl.PostExtraContentLoader
 import com.github.k1rakishou.chan.core.loader.impl.PostHighlightFilterLoader
 import com.github.k1rakishou.chan.core.loader.impl.PrefetchLoader
@@ -261,6 +262,7 @@ class ManagerModule {
     chan4CloudFlareImagePreloader: Lazy<Chan4CloudFlareImagePreloader>,
     postHighlightFilterLoader: Lazy<PostHighlightFilterLoader>,
     thirdEyeLoader: Lazy<ThirdEyeLoader>,
+    inlineEmoteLoader: Lazy<InlineEmoteLoader>,
     chanThreadManager: ChanThreadManager
   ): OnDemandContentLoaderManager {
     deps("OnDemandContentLoaderManager")
@@ -276,6 +278,7 @@ class ManagerModule {
       loaders.add(chan4CloudFlareImagePreloader.get())
       loaders.add(prefetchLoader.get())
       loaders.add(postExtraContentLoader.get())
+      loaders.add(inlineEmoteLoader.get())
       loaders.add(postHighlightFilterLoader.get())
       loaders.add(thirdEyeLoader.get())
 

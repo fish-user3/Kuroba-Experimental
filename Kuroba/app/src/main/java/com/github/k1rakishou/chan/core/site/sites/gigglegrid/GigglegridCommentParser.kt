@@ -9,7 +9,7 @@ class GigglegridCommentParser(kurobaSettings: KurobaSettings) : CommentParser(ku
   init {
     addDefaultRules()
 
-    // Emotes can't be shown inline so show their text code instead, otherwise they would just disappear
+    // InlineEmoteLoader replaces the text code with the image once it is loaded
     addRule(
       StyleRule.tagRule("img")
         .withCssClass("emote")

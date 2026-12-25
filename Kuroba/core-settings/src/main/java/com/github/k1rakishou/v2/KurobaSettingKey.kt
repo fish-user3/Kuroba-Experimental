@@ -214,6 +214,10 @@ sealed class KurobaSettingKey(val raw: String) {
       data class ExtraCookie(val siteName: String) : Lynxchan(siteName, "ExtraCookie")
     }
 
+    sealed class Gigglegrid(siteName: String, key: String) : Site(siteName, key) {
+      data class PostingCookies(val siteName: String) : Gigglegrid(siteName, "PostingCookies")
+    }
+
     sealed class Chan8(siteName: String, key: String) : Site(siteName, key) {
       data class PowToken(val siteName: String) : Chan8(siteName, "PowToken")
       data class PowId(val siteName: String) : Chan8(siteName, "PowId")

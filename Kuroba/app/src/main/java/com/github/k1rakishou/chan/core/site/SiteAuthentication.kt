@@ -1,5 +1,6 @@
 package com.github.k1rakishou.chan.core.site
 
+import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaFlow
 import okhttp3.HttpUrl
 
 class SiteAuthentication private constructor(val type: Type) {
@@ -44,6 +45,8 @@ class SiteAuthentication private constructor(val type: Type) {
       val validateBypassEndpoint: HttpUrl,
       val hashCashValidationEndpoint: HttpUrl
     ) : CustomCaptcha()
+
+    data class FlowCaptcha(val flow: CaptchaFlow) : CustomCaptcha()
   }
 
   companion object {

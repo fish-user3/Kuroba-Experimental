@@ -62,6 +62,17 @@ class PostComment(
     this._updatedCommentHash = MurmurHashUtils.murmurhash3_x64_128(newComment)
   }
 
+  /**
+   * Same as [updateComment] but keeps the changes that were made previously.
+   * */
+  @Synchronized
+  fun updateCurrentComment(updater: (CharSequence) -> CharSequence) {
+    val newComment = updater(comment())
+
+    this._updatedComment = newComment
+    this._updatedCommentHash = MurmurHashUtils.murmurhash3_x64_128(newComment)
+  }
+
   @Synchronized
   fun comment(): CharSequence {
     if (_updatedComment == null) {

@@ -1,0 +1,148 @@
+package com.github.k1rakishou.chan.core.site.sites.gigglegrid
+
+import com.github.k1rakishou.chan.core.site.http.HttpCall
+import com.github.k1rakishou.chan.core.site.http.ReplyResponse
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.boolean
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.long
+import com.github.k1rakishou.chan.features.reply.data.Reply
+import com.github.k1rakishou.common.network.ProgressRequestBody
+import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
+import com.google.gson.JsonObject
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+
+class GigglegridReplyCall(
+  private val gigglegridSite: BaseGigglegridSite,
+  private val replyChanDescriptor: ChanDescriptor,
+  private val replyUrl: HttpUrl
+) : HttpCall(gigglegridSite) {
+  val replyResponse = ReplyResponse()
+
+  override suspend fun setup(
+    requestBuilder: Request.Builder,
+    progressListener: ProgressRequestBody.ProgressRequestListener?
+  ) {
+    replyResponse.siteDescriptor = replyChanDescriptor.siteDescriptor()
+    replyResponse.boardCode = replyChanDescriptor.boardCode()
+
+    val postToken = gigglegridSite.postingClient.postToken()
+
+    val requestBody = gigglegridSite.replyManager.readReply(replyChanDescriptor) { reply ->
+      createRequestBody(reply, postToken, progressListener)
+    }
+
+    requestBuilder
+      .url(replyUrl)
+      .post(requestBody)
+
+    site.requestModifier.modifyHttpCall(this, requestBuilder)
+    gigglegridSite.postingClient.addCookies(requestBuilder)
+  }
+
+  private fun createRequestBody(
+    reply: Reply,
+    postToken: String,
+    progressListener: ProgressRequestBody.ProgressRequestListener?
+  ): RequestBody {
+    val options = reply.options.trim()
+    val sage = options.equals("sage", ignoreCase = true)
+
+    val fields = linkedMapOf<String, Any>()
+    fields["name"] = reply.postName
+    if (replyChanDescriptor is ChanDescriptor.CatalogDescriptor) {
+      fields["subject"] = reply.subject
+    }
+    fields["body"] = reply.comment
+    fields["options"] = if (sage) "" else options
+    fields["sage"] = sage
+    fields["post_token"] = postToken
+
+    if (!reply.hasFiles()) {
+      val json = JsonObject()
+      fields.forEach { (name, value) ->
+        when (value) {
+          is Boolean -> json.addProperty(name, value)
+          else -> json.addProperty(name, value.toString())
+        }
+      }
+
+      return json.toString().toRequestBody(GigglegridPostingClient.JSON_MEDIA_TYPE)
+    }
+
+    val formBuilder = MultipartBody.Builder().setType(MultipartBody.FORM)
+    fields.forEach { (name, value) -> formBuilder.addFormDataPart(name, value.toString()) }
+
+    val filesCount = reply.filesCount()
+    val spoilerIndices = mutableListOf<Int>()
+
+    reply.iterateFilesOrThrowIfEmpty { fileIndex, replyFile ->
+      val replyFileMeta = replyFile.getReplyFileMeta().unwrap()
+      var fileBody = replyFile.fileOnDisk.asRequestBody("application/octet-stream".toMediaType())
+
+      if (progressListener != null) {
+        fileBody = ProgressRequestBody(fileIndex + 1, filesCount, fileBody, progressListener)
+      }
+
+      if (replyFileMeta.spoiler) {
+        spoilerIndices += fileIndex
+      }
+
+      formBuilder.addFormDataPart("files", replyFileMeta.fileName, fileBody)
+    }
+
+    if (spoilerIndices.isNotEmpty()) {
+      formBuilder.addFormDataPart("spoiler_indices", spoilerIndices.joinToString(","))
+    }
+
+    return formBuilder.build()
+  }
+
+  override suspend fun process(response: Response, result: String) {
+    gigglegridSite.postingClient.storeCookies(response)
+    parseReplyResponse(response.code, result, replyChanDescriptor, replyResponse)
+  }
+
+  companion object {
+    fun parseReplyResponse(
+      responseCode: Int,
+      result: String,
+      replyChanDescriptor: ChanDescriptor,
+      replyResponse: ReplyResponse
+    ) {
+      val json = GigglegridPostingClient.parseJsonObject(result)
+
+      if (responseCode !in 200..299 || json == null) {
+        val error = json?.let { GigglegridPostingClient.ApiError.fromJson(it) }
+        replyResponse.errorMessage = error?.message ?: "Bad response from the site ($responseCode)"
+
+        when (error?.code) {
+          "BLOCK_BYPASS_REQUIRED" -> replyResponse.requireAuthentication = true
+          "BANNED" -> replyResponse.banInfo = ReplyResponse.BanInfo.Banned
+          "WARNING_REQUIRED" -> replyResponse.banInfo = ReplyResponse.BanInfo.Warned
+        }
+
+        return
+      }
+
+      val postNo = json.get("post")
+        ?.takeIf { element -> element.isJsonObject }
+        ?.asJsonObject
+        .long("post_no")
+
+      // Those are missing when the post has to be approved by a moderator first
+      replyResponse.threadNo = json.long("thread_no")
+        .takeIf { threadNo -> threadNo > 0L }
+        ?: (replyChanDescriptor as? ChanDescriptor.ThreadDescriptor)?.threadNo
+        ?: 0L
+      replyResponse.postNo = postNo
+      replyResponse.pendingApproval = json.boolean("pending_approval") || postNo <= 0L
+      replyResponse.posted = true
+    }
+  }
+}
