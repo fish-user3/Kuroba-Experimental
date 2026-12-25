@@ -5,6 +5,7 @@ import com.github.k1rakishou.chan.ui.captcha.chan4.Chan4CaptchaLayoutViewModel
 import com.github.k1rakishou.chan.utils.BackgroundUtils
 import com.github.k1rakishou.common.unreachable
 import com.github.k1rakishou.core_logger.Logger
+import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -32,13 +33,14 @@ class CaptchaHolder(
     return _captchaUpdatesFlow
   }
 
-  @JvmOverloads
-  fun addNewToken(token: String, tokenLifetimeMillis: Long = DEFAULT_TOKEN_LIVE_TIME) {
-    addNewSolution(CaptchaSolution.SimpleTokenSolution(token), tokenLifetimeMillis)
-  }
-
-  @JvmOverloads
-  fun addNewSolution(solution: CaptchaSolution, tokenLifetimeMillis: Long = DEFAULT_TOKEN_LIVE_TIME) {
+  /**
+   * @param siteDescriptor the site the captcha was solved for, the solution is never sent to other sites
+   * */
+  fun addNewSolution(
+    siteDescriptor: SiteDescriptor,
+    solution: CaptchaSolution,
+    tokenLifetimeMillis: Long = DEFAULT_TOKEN_LIVE_TIME
+  ) {
     BackgroundUtils.ensureMainThread()
     removeNotValidTokens()
 
@@ -50,6 +52,7 @@ class CaptchaHolder(
       captchaQueue.add(
         0,
         CaptchaInfo(
+          siteDescriptor = siteDescriptor,
           solution = solution,
           validUntil = tokenLifetimeMillis + System.currentTimeMillis()
         )
@@ -63,7 +66,7 @@ class CaptchaHolder(
     startTimer()
   }
 
-  fun hasSolution(): Boolean {
+  fun hasSolution(siteDescriptor: SiteDescriptor): Boolean {
     BackgroundUtils.ensureMainThread()
     removeNotValidTokens()
 
@@ -72,12 +75,12 @@ class CaptchaHolder(
         stopTimer()
         return false
       }
-    }
 
-    return true
+      return captchaQueue.any { captchaInfo -> captchaInfo.siteDescriptor == siteDescriptor }
+    }
   }
 
-  fun consumeCaptchaSolution(): CaptchaSolution? {
+  fun consumeCaptchaSolution(siteDescriptor: SiteDescriptor): CaptchaSolution? {
     BackgroundUtils.ensureMainThread()
     removeNotValidTokens()
 
@@ -87,7 +90,11 @@ class CaptchaHolder(
         return null
       }
 
-      val lastIndex = captchaQueue.size - 1
+      val lastIndex = captchaQueue.indexOfLast { captchaInfo -> captchaInfo.siteDescriptor == siteDescriptor }
+      if (lastIndex < 0) {
+        return null
+      }
+
       val solution = captchaQueue[lastIndex].solution
 
       captchaQueue.removeAt(lastIndex)
@@ -206,6 +213,7 @@ sealed class CaptchaSolution {
 }
 
 class CaptchaInfo(
+  val siteDescriptor: SiteDescriptor,
   val solution: CaptchaSolution,
   val validUntil: Long
 ) {

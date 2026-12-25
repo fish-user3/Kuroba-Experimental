@@ -84,6 +84,11 @@ class VichanPostFormTest {
     )
   }
 
+  @Test
+  fun `captcha solutions of other sites are not sent`() {
+    assertTrue(VichanFormActions.captchaParameters(CaptchaSolution.ChallengeWithSolution("uuid", "a", "b")).isEmpty())
+  }
+
   private fun reply(result: String, url: String = postUrl.toString(), threadNo: Long = 0L): ReplyResponse {
     val replyResponse = ReplyResponse()
     replyResponse.threadNo = threadNo

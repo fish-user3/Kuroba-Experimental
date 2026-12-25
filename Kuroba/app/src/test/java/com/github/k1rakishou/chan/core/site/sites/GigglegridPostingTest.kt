@@ -11,6 +11,7 @@ import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
 import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import kotlinx.coroutines.runBlocking
+import com.github.k1rakishou.chan.utils.containsPattern
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -117,6 +118,28 @@ class GigglegridPostingTest {
     repeat(2) { client.postToken() }
 
     assertEquals(mapOf(server.hostName to "b=2"), cookies)
+  }
+
+  @Test
+  fun `bad cookies are ignored`() = runBlocking {
+    enqueue("""{"token":"1"}""", 200, "a=1", "b=2")
+    enqueue("""{"token":"1"}""", 200, "a=deleted; path=/; max-age=0", "bad name=1", "c=1 2", "d=${"1".repeat(5000)}")
+    repeat(2) { client.postToken() }
+
+    assertEquals(mapOf(server.hostName to "b=2"), cookies)
+  }
+
+  @Test
+  fun `proof-of-work has a time limit`() {
+    assertThrows(IOException::class.java) {
+      runBlocking { GigglegridPow.solve("test-seed", GigglegridPow.Params(16384, 8, 32, 12), maxTimeMs = 200) }
+    }
+  }
+
+  @Test
+  fun `pattern that is cut off at the end`() {
+    assertFalse("<title>Just".toByteArray().containsPattern(0, "Just a".toByteArray()))
+    assertTrue("<title>Just a".toByteArray().containsPattern(0, "Just a".toByteArray()))
   }
 
   @Test

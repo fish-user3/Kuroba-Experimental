@@ -1,5 +1,6 @@
 package com.github.k1rakishou.chan.core.site.sites.gigglegrid
 
+import com.github.k1rakishou.chan.core.base.okhttp.interceptor.CloudFlareInterceptor
 import com.github.k1rakishou.chan.core.site.http.HttpCall
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.boolean
@@ -23,6 +24,7 @@ class GigglegridReplyCall(
   private val replyUrl: HttpUrl
 ) : HttpCall(gigglegridSite) {
   val replyResponse = ReplyResponse()
+  override val followRedirects: Boolean = false
 
   override suspend fun setup(
     requestBuilder: Request.Builder,
@@ -40,6 +42,8 @@ class GigglegridReplyCall(
     requestBuilder
       .url(replyUrl)
       .post(requestBody)
+      // Errors of the site have the same status codes and must get to parseReplyResponse()
+      .tag(CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors::class.java, CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors)
 
     site.requestModifier.modifyHttpCall(this, requestBuilder)
     gigglegridSite.postingClient.addCookies(requestBuilder)

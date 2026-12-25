@@ -193,6 +193,7 @@ class LynxchanCaptchaLayout(
 
   private fun proceedToPosting(captchaId: String, expirationTimeMillis: Long?) {
     captchaHolder.addNewSolution(
+      siteDescriptor = chanDescriptor.siteDescriptor(),
       solution = CaptchaSolution.SimpleTokenSolution(token = captchaId),
       tokenLifetimeMillis = expirationTimeMillis
         ?: CaptchaHolder.DEFAULT_TOKEN_LIVE_TIME

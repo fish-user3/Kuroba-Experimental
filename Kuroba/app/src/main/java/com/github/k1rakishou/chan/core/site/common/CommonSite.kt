@@ -272,6 +272,8 @@ abstract class CommonSite(defaultDomain: String) : SiteBase(defaultDomain) {
       replyResponse.boardCode = replyChanDescriptor.boardCode()
       
       val call: MultipartHttpCall = object : MultipartHttpCall(site) {
+        override val followRedirects: Boolean = followPostRedirects()
+
         override suspend fun process(response: Response, result: String) {
           handlePost(replyResponse, response, result)
         }
@@ -293,10 +295,16 @@ abstract class CommonSite(defaultDomain: String) : SiteBase(defaultDomain) {
             return@flow
           }
 
-          setupPost(replyChanDescriptor, call)
+          setupPost(replyChanDescriptor, call).safeUnwrap { error ->
+            emit(SiteActions.PostResult.PostError(error))
+            return@flow
+          }
           emit(makePostCall(call, replyResponse))
         } else {
-          setupPost(replyChanDescriptor, call)
+          setupPost(replyChanDescriptor, call).safeUnwrap { error ->
+            emit(SiteActions.PostResult.PostError(error))
+            return@flow
+          }
           emit(makePostCall(call, replyResponse))
         }
       }.flowOn(Dispatchers.IO)
@@ -325,6 +333,8 @@ abstract class CommonSite(defaultDomain: String) : SiteBase(defaultDomain) {
       }
     }
     
+    open fun followPostRedirects(): Boolean = true
+
     open fun requirePrepare(): Boolean {
       return false
     }

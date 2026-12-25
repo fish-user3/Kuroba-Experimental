@@ -323,6 +323,10 @@ fun ByteArray.containsPattern(startFrom: Int, pattern: ByteArray): Boolean {
 }
 
 private fun checkPattern(input: ByteArray, offset: Int, pattern: ByteArray): Boolean {
+  if (offset + pattern.size > input.size) {
+    return false
+  }
+
   for (index in pattern.indices) {
     if (pattern[index] != input[offset + index]) {
       return false

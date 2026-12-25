@@ -962,9 +962,9 @@ class PostingServiceDelegate(
       return AntiCaptchaServiceResult.AlreadyHaveSolution(prevCaptchaSolution)
     }
 
-    if (captchaHolder.hasSolution()) {
+    if (captchaHolder.hasSolution(chanDescriptor.siteDescriptor())) {
       Logger.d(TAG, "processAntiCaptchaService($chanDescriptor) already has token, use it instead")
-      return AntiCaptchaServiceResult.AlreadyHaveSolution(captchaHolder.consumeCaptchaSolution())
+      return AntiCaptchaServiceResult.AlreadyHaveSolution(captchaHolder.consumeCaptchaSolution(chanDescriptor.siteDescriptor()))
     }
 
     if (replyMode != ReplyMode.ReplyModeSolveCaptchaAuto) {

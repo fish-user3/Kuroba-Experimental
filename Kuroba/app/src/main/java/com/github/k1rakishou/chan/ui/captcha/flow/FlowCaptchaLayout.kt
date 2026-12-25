@@ -99,6 +99,7 @@ class FlowCaptchaLayout(
 
         val solution = flow.solve(chanDescriptor, this@FlowCaptchaLayout)
         captchaHolder.addNewSolution(
+          siteDescriptor = chanDescriptor.siteDescriptor(),
           solution = solution,
           tokenLifetimeMillis = CaptchaHolder.DEFAULT_TOKEN_LIVE_TIME
         )
@@ -239,6 +240,11 @@ class FlowCaptchaLayout(
     // Never leave the captcha page
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
       return request.isForMainFrame
+    }
+
+    @Deprecated("Android 6 doesn't call the one above")
+    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+      return true
     }
 
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

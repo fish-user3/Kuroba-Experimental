@@ -671,7 +671,7 @@ class Chan4CaptchaLayout(
       return
     }
 
-    captchaHolder.addNewSolution(solution, ttl)
+    captchaHolder.addNewSolution(chanDescriptor.siteDescriptor(), solution, ttl)
     callback?.onAuthenticationComplete()
     viewModel.resetCaptchaForced(chanDescriptor)
   }

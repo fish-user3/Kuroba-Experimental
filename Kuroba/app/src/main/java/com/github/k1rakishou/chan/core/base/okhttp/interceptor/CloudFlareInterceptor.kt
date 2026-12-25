@@ -157,6 +157,8 @@ class CloudFlareInterceptor(
     // We only want to throw this exception when loading a site's thread endpoint. In any other
     // case (like when opening media files on that site) we only want to add the CloudFlare
     // CfClearance cookie to the headers.
+    response.closeQuietly()
+
     throw FirewallDetectedException(
       firewallType = FirewallType.Cloudflare,
       requestUrl = request.url
@@ -283,19 +285,10 @@ class CloudFlareInterceptor(
     }
 
     // Slow path, load first READ_BYTES_COUNT bytes of the body
-    val responseBody = response.body
+    // Peek because the body is still needed if it's not CloudFlare
+    val bytes = response.peekBody(READ_BYTES_COUNT.toLong()).bytes()
 
-    return responseBody.use { body ->
-      return@use body.byteStream().use { inputStream ->
-        val bytes = ByteArray(READ_BYTES_COUNT)
-        val read = inputStream.read(bytes)
-        if (read <= 0) {
-          return@use false
-        }
-
-        return@use cloudflareNeedles.any { needle -> bytes.containsPattern(0, needle) }
-      }
-    }
+    return cloudflareNeedles.any { needle -> bytes.containsPattern(0, needle) }
   }
 
   private fun canShowCloudFlareBypassScreen(

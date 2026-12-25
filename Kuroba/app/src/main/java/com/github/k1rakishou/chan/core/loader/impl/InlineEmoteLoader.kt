@@ -108,9 +108,12 @@ class InlineEmoteLoader(
 
   private fun insertEmotes(comment: CharSequence, bitmaps: Map<String, Bitmap>, emoteHeight: Int): CharSequence {
     val builder = SpannableStringBuilder(comment)
+    var spansLeft = MAX_SPANS_PER_POST
 
     bitmaps.forEach { (code, bitmap) ->
-      findOccurrences(comment, code).forEach { start ->
+      findOccurrences(comment, code, spansLeft).forEach { start ->
+        spansLeft--
+
         val drawable = BitmapDrawable(appContext.resources, bitmap)
         val width = (emoteHeight * bitmap.width / bitmap.height.coerceAtLeast(1))
           .coerceIn(1, emoteHeight * MAX_WIDTH_TO_HEIGHT_RATIO)
@@ -126,13 +129,16 @@ class InlineEmoteLoader(
   private class InlineEmoteSpan(drawable: Drawable) : ImageSpan(drawable)
 
   companion object {
+    // Too many of them make the text slow to draw
+    private const val MAX_SPANS_PER_POST = 100
     private const val EMOTE_IMAGE_SIZE = 128
     private const val EMOTE_SIZE_RELATIVE_TO_TEXT = 2.2f
     private const val MAX_WIDTH_TO_HEIGHT_RATIO = 4
 
-    internal fun findOccurrences(text: CharSequence, code: String): List<Int> {
+    internal fun findOccurrences(text: CharSequence, code: String, maxCount: Int): List<Int> {
       return generateSequence(text.indexOf(code)) { prev -> text.indexOf(code, prev + code.length) }
         .takeWhile { index -> index >= 0 }
+        .take(maxCount)
         .toList()
     }
   }

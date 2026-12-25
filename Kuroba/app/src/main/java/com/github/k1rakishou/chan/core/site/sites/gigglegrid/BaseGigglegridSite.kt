@@ -95,6 +95,10 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
         }
     }
 
+    override fun clearPostingCookies() {
+      gigglegridSite.settings.postingCookies.clearBlocking()
+    }
+
     override suspend fun boards(): Flow<SiteBoards> {
       val siteBoards = GigglegridBoardsRequest(
         siteDescriptor = site.descriptor,

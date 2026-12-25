@@ -4,9 +4,12 @@ import com.github.k1rakishou.chan.core.site.SiteAuthentication
 import com.github.k1rakishou.chan.core.site.common.CommonSite
 import com.github.k1rakishou.chan.core.site.common.MultipartHttpCall
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
+import com.github.k1rakishou.chan.core.site.http.limitedBodyString
+import com.github.k1rakishou.chan.core.site.http.withoutRedirects
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaFlow
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaUi
+import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
 import com.github.k1rakishou.common.ModularResult
 import com.github.k1rakishou.common.suspendCall
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
@@ -26,6 +29,9 @@ import java.io.IOException
  * */
 open class VichanFormActions(site: CommonSite) : VichanActions(site) {
   private val captchaFlow = VichanCaptchaFlow()
+
+  // handlePost() only needs to know where the site redirects to
+  override fun followPostRedirects(): Boolean = false
 
   override fun postAuthenticate(): SiteAuthentication {
     return SiteAuthentication.customCaptcha(SiteAuthentication.CustomCaptcha.FlowCaptcha(captchaFlow))
@@ -61,37 +67,66 @@ open class VichanFormActions(site: CommonSite) : VichanActions(site) {
           return@readReply
         }
 
+        var firstHasSpoiler = false
+        var othersHaveSpoiler = false
+
         reply.iterateFilesOrThrowIfEmpty { fileIndex, replyFile ->
-          if (fileIndex > 0) {
-            val replyFileMeta = replyFile.getReplyFileMeta().unwrap()
+          val replyFileMeta = replyFile.getReplyFileMeta().unwrap()
+
+          if (fileIndex == 0) {
+            firstHasSpoiler = replyFileMeta.spoiler
+          } else {
+            othersHaveSpoiler = othersHaveSpoiler || replyFileMeta.spoiler
             call.fileParameter("file${fileIndex + 1}", replyFileMeta.fileName, replyFile.fileOnDisk)
           }
+        }
+
+        // There is only one flag for all files. It has already been added if the first file is a spoiler.
+        if (othersHaveSpoiler && !firstHasSpoiler) {
+          call.parameter("spoiler", "on")
         }
       }
     }
   }
 
   override fun handlePost(replyResponse: ReplyResponse, response: Response, result: String) {
-    parseReplyResponse(response.request.url, result, replyResponse)
+    val requestUrl = response.request.url
+    val redirectUrl = response.header("Location")
+      ?.let { location -> requestUrl.resolve(location) }
+      ?.takeIf { url -> url.host == requestUrl.host }
+
+    parseReplyResponse(redirectUrl ?: requestUrl, result, replyResponse)
   }
 
   private suspend fun loadPostForm(chanDescriptor: ChanDescriptor): VichanPostForm {
     val url = requireNotNull(site.urlHandler.desktopUrl(chanDescriptor, null, null)).toHttpUrl()
-    return VichanPostForm.parse(load(url), url)
+    return withContext(Dispatchers.IO) { VichanPostForm.parse(load(url), url) }
   }
 
   private suspend fun load(url: HttpUrl): String {
     return withContext(Dispatchers.IO) {
-      val requestBuilder = Request.Builder().url(url)
-      site.requestModifier.modifyGenericRequest(site, requestBuilder)
+      val okHttpClient = site.proxiedOkHttpClient.okHttpClient().withoutRedirects()
+      var currentUrl = url
 
-      site.proxiedOkHttpClient.okHttpClient().suspendCall(requestBuilder.build()).use { response ->
-        if (!response.isSuccessful) {
-          throw IOException("Bad response from the site (${response.code})")
+      repeat(MAX_REDIRECTS) {
+        val requestBuilder = Request.Builder().url(currentUrl)
+        site.requestModifier.modifyGenericRequest(site, requestBuilder)
+
+        okHttpClient.suspendCall(requestBuilder.build()).use { response ->
+          if (response.isSuccessful) {
+            return@withContext response.limitedBodyString()
+          }
+
+          // The cookies must not end up on some other host
+          currentUrl = response.header("Location")
+            ?.takeIf { response.isRedirect }
+            ?.let { location -> currentUrl.resolve(location) }
+            ?.takeIf { newUrl -> newUrl.host == url.host && newUrl.scheme == url.scheme }
+            ?: throw IOException("Bad response from the site (${response.code})")
         }
-
-        return@use response.body.string()
       }
+
+      throw IOException("Too many redirects")
     }
   }
 
@@ -107,7 +142,7 @@ open class VichanFormActions(site: CommonSite) : VichanActions(site) {
           CaptchaSolution.ChallengeWithSolution(captcha.widget.provider.responseField, "", token)
         }
         is VichanPostForm.Captcha.Text -> {
-          val json = parseJsonObject(load(captcha.url))
+          val json = withContext(Dispatchers.IO) { parseJsonObject(load(captcha.url)) }
           val cookie = json?.string("cookie")
           val html = json?.string("captchahtml")
           if (cookie == null || html == null) {
@@ -121,6 +156,7 @@ open class VichanFormActions(site: CommonSite) : VichanActions(site) {
   }
 
   companion object {
+    private const val MAX_REDIRECTS = 3
     private const val TEXT_CAPTCHA_FIELD = "captcha_text"
     private val THREAD_NO_REGEX = Regex("/(?:res|thread)/(\\d+)")
     private val POST_NO_REGEX = Regex("#q?(\\d+)$")
@@ -130,11 +166,16 @@ open class VichanFormActions(site: CommonSite) : VichanActions(site) {
         return mapOf(TEXT_CAPTCHA_FIELD to solution.solution, "captcha_cookie" to solution.challenge)
       }
 
+      if (CaptchaWidget.Provider.entries.none { provider -> provider.responseField == solution.uuid }) {
+        // Not our captcha
+        return emptyMap()
+      }
+
       return mapOf(solution.uuid to solution.solution)
     }
 
     /**
-     * The url is used in case the site ignores "json_response" and redirects to the thread like it does in a browser.
+     * The url (where the site redirects to) is used in case the site ignores "json_response".
      * */
     internal fun parseReplyResponse(url: HttpUrl, result: String, replyResponse: ReplyResponse) {
       val json = parseJsonObject(result)

@@ -114,7 +114,10 @@ class HttpCallManager @Inject constructor(
         .build()
 
       val (response, duration) = Try {
-        return@Try measureTimedValue { proxiedOkHttpClient.get().okHttpClient().suspendCall(request) }
+        val okHttpClient = proxiedOkHttpClient.get().okHttpClient()
+          .let { client -> if (httpCall.followRedirects) client else client.withoutRedirects() }
+
+        return@Try measureTimedValue { okHttpClient.suspendCall(request) }
       }.safeUnwrap { error ->
         Logger.e(TAG, "Error while trying to execute request (${httpCall.javaClass.simpleName})", error)
         return@withContext HttpCall.HttpCallResult.Fail(httpCall, error)

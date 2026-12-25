@@ -712,7 +712,7 @@ class ReplyLayoutViewModel(
       return false
     }
 
-    if (replyMode == ReplyMode.ReplyModeSolveCaptchaManually && !captchaHolder.hasSolution()) {
+    if (replyMode == ReplyMode.ReplyModeSolveCaptchaManually && !captchaHolder.hasSolution(chanDescriptor.siteDescriptor())) {
       Logger.debug(TAG) { "enqueueNewReply(${chanDescriptor}) no captcha solution, showing captcha" }
 
       threadListLayoutCallbacks?.showCaptcha(

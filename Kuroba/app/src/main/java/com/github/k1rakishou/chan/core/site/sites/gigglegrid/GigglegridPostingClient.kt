@@ -1,5 +1,8 @@
 package com.github.k1rakishou.chan.core.site.sites.gigglegrid
 
+import com.github.k1rakishou.chan.core.base.okhttp.interceptor.CloudFlareInterceptor
+import com.github.k1rakishou.chan.core.site.http.limitedBodyString
+import com.github.k1rakishou.chan.core.site.http.withoutRedirects
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
 import com.github.k1rakishou.common.CookieBuilder
 import com.github.k1rakishou.common.addOrReplaceCookieHeader
@@ -122,11 +125,16 @@ class GigglegridPostingClient(
       val value = header.substringBefore(';').substringAfter('=', "").trim()
 
       // Those are handled by CloudFlareInterceptor
-      if (name.isEmpty() || name.contains(';') || name.startsWith("cf_") || name.startsWith("__cf")) {
+      if (name.startsWith("cf_") || name.startsWith("__cf")) {
         return@forEach
       }
 
-      if (value.isEmpty()) {
+      // okhttp refuses to send bad headers, storing such a cookie would break every following request
+      if (!COOKIE_NAME_REGEX.matches(name) || !COOKIE_VALUE_REGEX.matches(value)) {
+        return@forEach
+      }
+
+      if (value.isEmpty() || EXPIRED_COOKIE_REGEX.containsMatchIn(header)) {
         val namesToKeep = cookieBuilder.cookieParts().map { cookie -> cookie.key }.filter { key -> key != name }
         cookieBuilder.retainAllIn(namesToKeep)
       } else {
@@ -135,7 +143,7 @@ class GigglegridPostingClient(
     }
 
     val newCookies = cookieBuilder.build()
-    if (newCookies != oldCookies) {
+    if (newCookies != oldCookies && newCookies.length <= MAX_COOKIES_LENGTH) {
       cookieStorage.save(baseUrl.host, newCookies)
     }
   }
@@ -150,22 +158,21 @@ class GigglegridPostingClient(
     return withContext(Dispatchers.IO) {
       val requestBuilder = Request.Builder().url(url)
       if (body != null) {
-        requestBuilder.post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+        requestBuilder
+          .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+          .tag(CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors::class.java, CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors)
       }
 
       modifyRequest(requestBuilder)
       addCookies(requestBuilder)
 
       // The cookies must not end up on some other host
-      val client = okHttpClient().newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
+      val client = okHttpClient().withoutRedirects()
 
       client.suspendCall(requestBuilder.build()).use { response ->
         storeCookies(response)
 
-        val json = parseJsonObject(response.body.string())
+        val json = parseJsonObject(response.limitedBodyString())
         if (!response.isSuccessful || json == null) {
           throw IOException(
             json?.let { ApiError.fromJson(it) }?.message ?: "Bad response from the site (${response.code})"
@@ -198,6 +205,10 @@ class GigglegridPostingClient(
   }
 
   companion object {
+    private const val MAX_COOKIES_LENGTH = 8192
+    private val COOKIE_NAME_REGEX = Regex("[A-Za-z0-9!#$%&'*+.^_`|~-]{1,256}")
+    private val COOKIE_VALUE_REGEX = Regex("[\\x21-\\x3A\\x3C-\\x7E]{0,4096}")
+    private val EXPIRED_COOKIE_REGEX = Regex(";\\s*max-age=(0|-\\d+)\\s*(;|$)", RegexOption.IGNORE_CASE)
     val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
     fun parseJsonObject(json: String): JsonObject? {

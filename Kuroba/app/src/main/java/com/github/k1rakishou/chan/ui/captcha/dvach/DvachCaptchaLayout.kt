@@ -190,7 +190,7 @@ class DvachCaptchaLayout(
           solution = token
         )
 
-        captchaHolder.addNewSolution(solution)
+        captchaHolder.addNewSolution(requireNotNull(siteDescriptor), solution)
         callback?.onAuthenticationComplete()
       }
     )

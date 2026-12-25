@@ -10,6 +10,7 @@ data class InlineEmote(val code: String, val imageUrl: HttpUrl) {
 
   companion object {
     private const val MAX_EMOTES_PER_POST = 32
+    private const val MIN_CODE_LENGTH = 2
     private const val MAX_CODE_LENGTH = 128
     private val EMOTE_PATH_REGEX = Regex("/emote/([0-9a-f]{64})")
 
@@ -28,7 +29,7 @@ data class InlineEmote(val code: String, val imageUrl: HttpUrl) {
           val code = img.attr("alt")
           val emoteId = EMOTE_PATH_REGEX.matchEntire(img.attr("src"))?.groupValues?.get(1)
 
-          if (emoteId == null || code.isBlank() || code.length > MAX_CODE_LENGTH) {
+          if (emoteId == null || code.isBlank() || code.length !in MIN_CODE_LENGTH..MAX_CODE_LENGTH) {
             return@mapNotNull null
           }
 

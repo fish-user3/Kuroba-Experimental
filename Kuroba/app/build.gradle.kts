@@ -49,7 +49,8 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
 
-        applicationId = "com.github.k1rakishou.chan"
+        // Not the same as upstream so that both apps can be installed at the same time
+        applicationId = "com.github.k1rakishou.chan.fork"
         applicationIdSuffix = ""
         buildConfigField("String", "BUILD_TYPE", "\"${kurobaBuildType.name}\"")
         // The commit hash changes with every commit which regenerates BuildConfig (and recompiles everything that uses

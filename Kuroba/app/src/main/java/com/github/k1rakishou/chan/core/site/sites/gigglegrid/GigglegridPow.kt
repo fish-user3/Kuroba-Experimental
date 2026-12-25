@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
 import java.io.IOException
@@ -23,6 +24,7 @@ object GigglegridPow {
   private const val MAX_NONCE = 500_000
   private const val MAX_WORKERS = 4
   private const val MAX_WORKERS_MEMORY_KIB = 64 * 1024
+  private const val MAX_TIME_MS = 3L * 60 * 1000
 
   data class Params(
     val memoryKib: Int,
@@ -30,18 +32,23 @@ object GigglegridPow {
     val subProofs: Int,
     val bits: Int
   ) {
-    // The same limits the site's own client has. Don't let the server make us burn arbitrary amount of memory/cpu.
+    // Don't let the server make us burn arbitrary amount of memory. Usually it's 16 MiB, 1 iteration, 8 proofs, 4 bits.
     fun validate() {
-      val valid = memoryKib in 1024..131072 && iterations in 1..8 && subProofs in 1..32 && bits in 1..12
+      val valid = memoryKib in 1024..MAX_WORKERS_MEMORY_KIB && iterations in 1..8 && subProofs in 1..32 && bits in 1..12
       if (!valid) {
         throw IOException("Unexpected proof-of-work parameters: $this")
       }
     }
   }
 
-  suspend fun solve(seed: String, params: Params): List<String> {
+  suspend fun solve(seed: String, params: Params, maxTimeMs: Long = MAX_TIME_MS): List<String> {
     params.validate()
 
+    return withTimeoutOrNull(maxTimeMs) { solveInternal(seed, params) }
+      ?: throw IOException("Proof-of-work takes too long: $params")
+  }
+
+  private suspend fun solveInternal(seed: String, params: Params): List<String> {
     return withContext(Dispatchers.Default) {
       val workers = minOf(
         MAX_WORKERS,

@@ -7,6 +7,12 @@ import okhttp3.Response
 import java.io.IOException
 
 abstract class HttpCall(val site: Site) {
+  /**
+   * okhttp sends our cookies (and the post itself in case of 307/308) to wherever the server redirects us, even if it's
+   * some other host.
+   * */
+  open val followRedirects: Boolean = true
+
   @Throws(IOException::class)
   abstract suspend fun setup(requestBuilder: Request.Builder, progressListener: ProgressRequestListener?)
   abstract suspend fun process(response: Response, result: String)
