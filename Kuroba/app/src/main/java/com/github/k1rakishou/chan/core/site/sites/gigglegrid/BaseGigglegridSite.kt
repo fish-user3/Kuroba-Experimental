@@ -1,5 +1,6 @@
 package com.github.k1rakishou.chan.core.site.sites.gigglegrid
 
+import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.site.SiteActions
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
@@ -7,13 +8,20 @@ import com.github.k1rakishou.chan.core.site.SiteEndpoints
 import com.github.k1rakishou.chan.core.site.SiteUrlHandler
 import com.github.k1rakishou.chan.core.site.common.CommonSite
 import com.github.k1rakishou.chan.core.site.common.DefaultPostParser
+import com.github.k1rakishou.chan.core.site.http.DeleteRequest
+import com.github.k1rakishou.chan.core.site.http.DeleteResponse
 import com.github.k1rakishou.chan.core.site.http.HttpCall
+import com.github.k1rakishou.chan.core.site.http.report.PostReportData
+import com.github.k1rakishou.chan.core.site.http.report.PostReportResult
 import com.github.k1rakishou.chan.core.site.limitations.ConstantAttachablesCount
 import com.github.k1rakishou.chan.core.site.limitations.ConstantMaxTotalSizeInfo
 import com.github.k1rakishou.chan.core.site.limitations.PostingLimitationConfig
 import com.github.k1rakishou.chan.core.site.parser.PostParser
 import com.github.k1rakishou.chan.core.site.parser.SiteApi
+import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
+import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
+import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 import com.github.k1rakishou.model.data.site.SiteBoards
 import com.github.k1rakishou.v2.parameters.ReplyMode
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +29,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import okhttp3.HttpUrl
 import okhttp3.Request
+import java.io.IOException
 
 /**
  * "Gigglegrid Next" engine. Reading is done through its 4chan compatible JSON API, posting through its own API.
@@ -55,6 +64,7 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
       modifyRequest = { requestBuilder -> requestModifier.modifyGenericRequest(this, requestBuilder) }
     )
   }
+  val features by lazy { GigglegridFeatures(siteUrl = { currentDomain }, client = { postingClient }) }
   override val urlHandler: SiteUrlHandler by lazy { GigglegridUrlHandler(this) }
   override val endpoints: SiteEndpoints by lazy { GigglegridEndpoints(this) }
   override val api: SiteApi by lazy { GigglegridApi(this) }
@@ -70,6 +80,8 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
   override fun hasSiteFeature(siteFeature: SiteConfiguration.SiteFeature): Boolean {
     return super.hasSiteFeature(siteFeature)
       || siteFeature == SiteConfiguration.SiteFeature.Posting
+      || siteFeature == SiteConfiguration.SiteFeature.PostReporting
+      || siteFeature == SiteConfiguration.SiteFeature.PostDeletion
   }
 
   private class GigglegridActions(private val gigglegridSite: BaseGigglegridSite) : CommonActions(gigglegridSite) {
@@ -94,6 +106,38 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
             }
           }
         }
+    }
+
+    // The site knows who has sent the post by the cookies
+    override suspend fun delete(deleteRequest: DeleteRequest): SiteActions.DeleteResult {
+      return try {
+        val deleteResponse = DeleteResponse()
+        if (deleteRequest.imageOnly) {
+          deleteResponse.errorMessage = getString(R.string.gigglegrid_delete_files_only_not_supported)
+          return SiteActions.DeleteResult.DeleteComplete(deleteResponse)
+        }
+
+        deleteResponse.deleted = gigglegridSite.features.deletePost(deleteRequest.post.postDescriptor)
+
+        SiteActions.DeleteResult.DeleteComplete(deleteResponse)
+      } catch (error: IOException) {
+        SiteActions.DeleteResult.DeleteError(error)
+      }
+    }
+
+    override suspend fun <T : PostReportData> reportPost(postReportData: T): PostReportResult {
+      if (postReportData !is PostReportData.Gigglegrid) {
+        return PostReportResult.NotSupported
+      }
+
+      return try {
+        gigglegridSite.features.report(postReportData.postDescriptor, postReportData.reason)
+        PostReportResult.Success
+      } catch (error: GigglegridPostingClient.ApiException) {
+        if (error.isPassRequired) PostReportResult.AuthRequired else PostReportResult.Error(error.errorMessageOrClassName())
+      } catch (error: IOException) {
+        PostReportResult.Error(error.errorMessageOrClassName())
+      }
     }
 
     override fun clearPostingCookies() {
@@ -144,6 +188,10 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
   }
 
   companion object {
+    fun isGigglegrid(siteDescriptor: SiteDescriptor): Boolean {
+      return siteDescriptor.siteName == Boymoder.SITE_NAME || siteDescriptor.siteName == ChudWin.SITE_NAME
+    }
+
     private const val MAX_FILES_PER_POST = 8
     private const val MAX_FILE_SIZE = 20L * 1024 * 1024
     private const val FAVICON_ASSET = "9b1ec7cf37ed5ddbd58802e75a15c63ceb3b1f0b8c9fe9fa2966dc5d39fa4242"

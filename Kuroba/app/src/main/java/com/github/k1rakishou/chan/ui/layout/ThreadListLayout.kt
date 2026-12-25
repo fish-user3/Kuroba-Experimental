@@ -42,7 +42,6 @@ import com.github.k1rakishou.chan.ui.compose.lazylist.ScrollbarView
 import com.github.k1rakishou.chan.ui.controller.CaptchaContainerController
 import com.github.k1rakishou.chan.ui.controller.KurobaProgressDialogController
 import com.github.k1rakishou.chan.ui.controller.ThreadControllerType
-import com.github.k1rakishou.chan.ui.controller.base.BaseFloatingController
 import com.github.k1rakishou.chan.ui.controller.base.Controller
 import com.github.k1rakishou.chan.ui.globalstate.GlobalUiStateHolder
 import com.github.k1rakishou.chan.ui.helper.AppResources
@@ -361,10 +360,6 @@ class ThreadListLayout @JvmOverloads constructor(
 
   override fun hideProgressDialog() {
     threadListLayoutCallback?.unpresentController { controller -> controller is KurobaProgressDialogController }
-  }
-
-  override fun presentController(controller: BaseFloatingController) {
-    threadListLayoutCallback?.presentController(controller)
   }
 
   override fun showMediaReencodingController(attachedMedia: ReplyFileAttachable, fileSupportedForReencoding: Boolean) {
@@ -879,7 +874,7 @@ class ThreadListLayout @JvmOverloads constructor(
     postHighlightManager.highlightPosts(postAdapter.threadCellData, postDescriptors, blink)
   }
 
-  fun presentController(controller: Controller) {
+  override fun presentController(controller: Controller) {
     BackgroundUtils.ensureMainThread()
     threadListLayoutCallback?.presentController(controller)
   }
@@ -1230,6 +1225,7 @@ class ThreadListLayout @JvmOverloads constructor(
 
     fun quote(post: ChanPost, withText: Boolean)
     fun quote(postDescriptor: PostDescriptor, text: CharSequence)
+    fun insertVote(postNo: Long, up: Boolean)
     fun replyLayoutVisibility(): ReplyLayoutVisibility
     fun isExpanded(): Boolean
     fun isOpened(): Boolean

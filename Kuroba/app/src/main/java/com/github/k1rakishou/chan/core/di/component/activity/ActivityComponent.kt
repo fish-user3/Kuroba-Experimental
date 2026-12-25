@@ -25,6 +25,7 @@ import com.github.k1rakishou.chan.features.filters.CreateOrUpdateFilterControlle
 import com.github.k1rakishou.chan.features.filters.FilterBoardSelectorController
 import com.github.k1rakishou.chan.features.filters.FilterTypeSelectionController
 import com.github.k1rakishou.chan.features.filters.FiltersController
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogController
 import com.github.k1rakishou.chan.features.login.LoginController
 import com.github.k1rakishou.chan.features.mpv.EditMpvConfController
 import com.github.k1rakishou.chan.features.posts.SavedPostsController
@@ -238,6 +239,7 @@ interface ActivityComponent : ActivityDependencies {
   fun inject(postOmittedImagesController: PostOmittedImagesController)
   fun inject(exportBackupOptionsController: ExportBackupOptionsController)
   fun inject(composeBoardsController: ComposeBoardsController)
+  fun inject(gigglegridDialogController: GigglegridDialogController)
   fun inject(composeBoardsSelectorController: ComposeBoardsSelectorController)
   fun inject(compositeCatalogsSetupController: CompositeCatalogsSetupController)
   fun inject(createOrUpdateFilterController: CreateOrUpdateFilterController)

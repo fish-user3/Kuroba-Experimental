@@ -19,9 +19,20 @@ import com.github.k1rakishou.chan.core.manager.GlobalWindowInsetsManager
 import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
 import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4SiteSettings
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostDraft
 import com.github.k1rakishou.chan.core.usecase.LoadBoardFlagsUseCase
 import com.github.k1rakishou.chan.features.KurobaWebUrlRouter
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridEmotePickerController
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridFlagPickerController
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridGameComposerController
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridGifPickerController
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPollComposerController
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyState
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridVoiceChatComposerController
+import com.github.k1rakishou.chan.features.gigglegrid.oekaki.OekakiController
+import com.github.k1rakishou.chan.features.gigglegrid.voice.VoiceRecorderController
 import com.github.k1rakishou.chan.features.reply.data.ReplyFileAttachable
+import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutState
 import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutVisibility
 import com.github.k1rakishou.chan.features.search.remotemedia.ImageSearchController
 import com.github.k1rakishou.chan.ui.compose.providers.ComposeEntrypoint
@@ -151,6 +162,10 @@ class ReplyLayoutView @JvmOverloads constructor(
 
   override fun quote(postDescriptor: PostDescriptor, text: CharSequence) {
     replyLayoutViewModel.quote(postDescriptor, text)
+  }
+
+  override fun insertVote(postNo: Long, up: Boolean) {
+    replyLayoutViewModel.insertVote(postNo, up)
   }
 
   override fun replyLayoutVisibility(): ReplyLayoutVisibility {
@@ -294,6 +309,67 @@ class ReplyLayoutView @JvmOverloads constructor(
         description = KurobaComposeDialogController.Text.AnnotatedString(attachableFileStatus)
       )
     )
+  }
+
+  override fun showGigglegridController(button: GigglegridReplyState.Button, replyLayoutState: ReplyLayoutState) {
+    val state = replyLayoutState.gigglegridReplyState
+      ?: return
+    val boardFeatures = state.boardFeatures
+      ?: return
+    val features = state.features
+    val draft = state.draft.value
+
+    val controller = when (button) {
+      GigglegridReplyState.Button.Emotes -> GigglegridEmotePickerController(
+        context = context,
+        loadEmotes = { features.emotes(boardFeatures.boardCode) },
+        onEmoteClicked = { emote -> replyLayoutState.insertEmote(emote.slug) }
+      )
+      GigglegridReplyState.Button.Gif -> GigglegridGifPickerController(
+        context = context,
+        features = features,
+        onGifSelected = { gif ->
+          state.updateDraft { draft ->
+            val attachedGifs = draft.gifs.filter { attachedGif -> attachedGif.slug != gif.slug }
+            draft.copy(gifs = attachedGifs + GigglegridPostDraft.Gif(gif.slug, gif.title))
+          }
+        }
+      )
+      GigglegridReplyState.Button.Oekaki -> OekakiController(
+        context = context,
+        onDrawn = { file -> replyLayoutState.attachGeneratedFile(file) }
+      )
+      GigglegridReplyState.Button.Voice -> VoiceRecorderController(
+        context = context,
+        maxFileBytes = boardFeatures.maxFileBytes,
+        onRecorded = { file -> replyLayoutState.attachGeneratedFile(file) }
+      )
+      GigglegridReplyState.Button.Poll -> GigglegridPollComposerController(
+        context = context,
+        initialValue = draft.poll,
+        onChanged = { poll -> state.updateDraft { draft -> draft.copy(poll = poll) } }
+      )
+      GigglegridReplyState.Button.VoiceChat -> GigglegridVoiceChatComposerController(
+        context = context,
+        initialValue = draft.voiceChat,
+        onChanged = { voiceChat -> state.updateDraft { draft -> draft.copy(voiceChat = voiceChat) } }
+      )
+      GigglegridReplyState.Button.Game -> GigglegridGameComposerController(
+        context = context,
+        initialValue = draft.game,
+        onChanged = { game -> state.updateDraft { draft -> draft.copy(game = game) } }
+      )
+      GigglegridReplyState.Button.Flags -> GigglegridFlagPickerController(
+        context = context,
+        features = boardFeatures,
+        selectedFlags = state.flags,
+        loadFlags = { features.flags(boardFeatures) },
+        onSelectionChanged = { flags -> state.updateFlags(flags) }
+      )
+    }
+
+    hideKeyboard()
+    replyLayoutCallbacks.presentController(controller)
   }
 
   override suspend fun promptUserToSelectFlag(chanDescriptor: ChanDescriptor): LoadBoardFlagsUseCase.FlagInfo? {

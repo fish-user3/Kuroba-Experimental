@@ -21,6 +21,7 @@ import com.github.k1rakishou.chan.core.site.loader.ClientException
 import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4SiteSettings
 import com.github.k1rakishou.chan.core.usecase.ClearPostingCookies
 import com.github.k1rakishou.chan.core.usecase.LoadBoardFlagsUseCase
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyState
 import com.github.k1rakishou.chan.features.posting.PostingService
 import com.github.k1rakishou.chan.features.posting.PostingServiceDelegate
 import com.github.k1rakishou.chan.features.posting.solvers.two_captcha.TwoCaptchaSolver
@@ -35,7 +36,6 @@ import com.github.k1rakishou.chan.ui.captcha.CaptchaHolder
 import com.github.k1rakishou.chan.ui.compose.snackbar.SnackbarScope
 import com.github.k1rakishou.chan.ui.compose.snackbar.manager.SnackbarManagerFactory
 import com.github.k1rakishou.chan.ui.controller.ThreadControllerType
-import com.github.k1rakishou.chan.ui.controller.base.BaseFloatingController
 import com.github.k1rakishou.chan.ui.controller.base.Controller
 import com.github.k1rakishou.chan.ui.globalstate.GlobalUiStateHolder
 import com.github.k1rakishou.chan.ui.globalstate.drawer.DrawerAppearanceEvent
@@ -628,6 +628,16 @@ class ReplyLayoutViewModel(
     withReplyLayoutState { replyLayoutState -> replyLayoutState.quote(postDescriptor, text) }
   }
 
+  fun insertVote(postNo: Long, up: Boolean) {
+    withReplyLayoutState { replyLayoutState -> replyLayoutState.insertVote(postNo, up) }
+  }
+
+  fun onGigglegridButtonClicked(button: GigglegridReplyState.Button) {
+    withReplyLayoutState<Unit> { replyLayoutState ->
+      replyLayoutViewCallbacks?.showGigglegridController(button, replyLayoutState)
+    }
+  }
+
   suspend fun getFlagInfoList(boardDescriptor: BoardDescriptor): List<LoadBoardFlagsUseCase.FlagInfo> {
     return boardFlagInfoRepository.getFlagInfoList(boardDescriptor)
   }
@@ -776,8 +786,23 @@ class ReplyLayoutViewModel(
       return false
     }
 
+    val gigglegridReplyState = replyLayoutState.gigglegridReplyState
+    val gigglegridDraft = gigglegridReplyState?.draft?.value
+    val maxFiles = gigglegridReplyState?.boardFeatures?.maxFiles
+
+    if (gigglegridDraft != null && maxFiles != null && gigglegridDraft.gifs.isNotEmpty()) {
+      if (replyLayoutState.selectedFilesCount() + gigglegridDraft.gifs.size > maxFiles) {
+        replyLayoutViewCallbacks?.showDialog(
+          appResources.string(R.string.reply_layout_dialog_title),
+          appResources.string(R.string.gigglegrid_too_many_files, maxFiles)
+        )
+
+        return false
+      }
+    }
+
     return replyManager.readReply(chanDescriptor) { reply ->
-      if (!hasSelectedFiles && reply.isCommentEmpty()) {
+      if (!hasSelectedFiles && reply.isCommentEmpty() && gigglegridDraft?.canBePostedWithoutText != true) {
         Logger.debug(TAG) { "onPrepareToEnqueue(${chanDescriptor}) reply is empty" }
         replyLayoutViewCallbacks?.showDialog(
           appResources.string(R.string.reply_layout_dialog_title),
@@ -848,7 +873,7 @@ class ReplyLayoutViewModel(
     fun showProgressDialog(title: String)
     fun hideProgressDialog()
 
-    fun presentController(controller: BaseFloatingController)
+    fun presentController(controller: Controller)
     fun pushController(controller: Controller)
     fun showMediaReencodingController(attachedMedia: ReplyFileAttachable, fileSupportedForReencoding: Boolean)
     fun highlightQuotes(quotes: Set<PostDescriptor>)
@@ -884,6 +909,7 @@ class ReplyLayoutViewModel(
     suspend fun onAttachedMediaLongClicked(attachedMedia: ReplyFileAttachable)
     fun onDontKeepActivitiesSettingDetected()
     fun showFileStatusDialog(attachableFileStatus: AnnotatedString)
+    fun showGigglegridController(button: GigglegridReplyState.Button, replyLayoutState: ReplyLayoutState)
   }
 
   class ReplyFileDoesNotExist(fileUUID: UUID) : ClientException("Reply file with UUID '${fileUUID}' does not exist")

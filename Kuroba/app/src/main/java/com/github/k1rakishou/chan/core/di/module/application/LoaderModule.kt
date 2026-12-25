@@ -7,6 +7,7 @@ import com.github.k1rakishou.chan.core.cache.downloader.ChunkedMediaDownloader
 import com.github.k1rakishou.chan.core.helper.FilterEngine
 import com.github.k1rakishou.chan.core.image.loader.KurobaImageLoader
 import com.github.k1rakishou.chan.core.loader.impl.Chan4CloudFlareImagePreloader
+import com.github.k1rakishou.chan.core.loader.impl.GigglegridPostExtrasLoader
 import com.github.k1rakishou.chan.core.loader.impl.InlineEmoteLoader
 import com.github.k1rakishou.chan.core.loader.impl.PostExtraContentLoader
 import com.github.k1rakishou.chan.core.loader.impl.PostHighlightFilterLoader
@@ -25,8 +26,11 @@ import com.github.k1rakishou.chan.core.manager.PrefetchStateManager
 import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.manager.ThirdEyeManager
 import com.github.k1rakishou.chan.core.manager.ThreadDownloadManager
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPostExtrasText
+import com.github.k1rakishou.chan.ui.helper.AppResources
 import com.github.k1rakishou.common.AppConstants
 import com.github.k1rakishou.core_logger.Logger.deps
+import com.github.k1rakishou.core_themes.ThemeEngine
 import com.github.k1rakishou.model.repository.MediaServiceLinkExtraContentRepository
 import com.github.k1rakishou.v2.KurobaSettings
 import dagger.Lazy
@@ -77,6 +81,23 @@ class LoaderModule {
       chanThreadManager,
       siteManager,
       kurobaImageLoader
+    )
+  }
+
+  @Provides
+  @Singleton
+  fun provideGigglegridPostExtrasLoader(
+    appResources: AppResources,
+    themeEngine: Lazy<ThemeEngine>,
+    chanThreadManager: Lazy<ChanThreadManager>,
+    siteManager: Lazy<SiteManager>
+  ): GigglegridPostExtrasLoader {
+    deps("GigglegridPostExtrasLoader")
+
+    return GigglegridPostExtrasLoader(
+      chanThreadManager,
+      siteManager,
+      GigglegridPostExtrasText(appResources) { themeEngine.get() }
     )
   }
 

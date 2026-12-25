@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import com.github.k1rakishou.chan.core.manager.BoardManager
 import com.github.k1rakishou.chan.core.site.PostFormatterButton
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.core_themes.ThemeEngine
 import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
 import dagger.Lazy
@@ -24,6 +25,10 @@ class PostFormattingButtonsFactory(
 
   suspend fun createPostFormattingButtons(boardDescriptor: BoardDescriptor): List<PostFormatterButton> {
     boardManager.awaitUntilInitialized()
+
+    if (BaseGigglegridSite.isGigglegrid(boardDescriptor.siteDescriptor)) {
+      return gigglegridButtons()
+    }
 
     val chanBoard = boardManager.byBoardDescriptor(boardDescriptor)
     val is4chan = chanBoard?.boardDescriptor?.siteDescriptor?.is4chan() == true
@@ -56,6 +61,35 @@ class PostFormattingButtonsFactory(
         add(strikethroughButton())
       }
     }
+  }
+
+  private fun gigglegridButtons(): List<PostFormatterButton> {
+    fun button(title: String, openTag: String, closeTag: String = openTag, style: SpanStyle = SpanStyle()): PostFormatterButton {
+      return PostFormatterButton(AnnotatedString(text = title, spanStyle = style), openTag, closeTag)
+    }
+
+    fun coloredButton(title: String, color: Long, openTag: String, closeTag: String): PostFormatterButton {
+      return button(title, openTag, closeTag, SpanStyle(color = Color(color), fontWeight = FontWeight.Bold))
+    }
+
+    return listOf(
+      quoteButton(),
+      button("<", "<", "", SpanStyle(color = Color(0xFFE0762F))),
+      button("^", "^", "", SpanStyle(color = Color(0xFFE39CC4))),
+      button("SP", "**", style = SpanStyle(background = Color.Black, color = Color.White)),
+      button("b", "'''", style = SpanStyle(fontWeight = FontWeight.Bold)),
+      button("i", "''", style = SpanStyle(fontStyle = FontStyle.Italic)),
+      button("u", "__", style = SpanStyle(textDecoration = TextDecoration.Underline)),
+      button("s", "~~", style = SpanStyle(textDecoration = TextDecoration.LineThrough)),
+      button("code", "```", style = SpanStyle(fontFamily = FontFamily.Monospace)),
+      coloredButton("red", 0xFFDC2626, "==", "=="),
+      coloredButton("blue", 0xFF3B82F6, "--", "--"),
+      coloredButton("purple", 0xFFA855F7, "-.-", "-.-"),
+      coloredButton("green", 0xFF22C55E, "!-", "-!"),
+      coloredButton("yellow", 0xFFD4A106, "-!", "!-"),
+      button("rainbow", "~-~", style = SpanStyle(fontWeight = FontWeight.Bold)),
+      button("glow", "%%", style = SpanStyle(fontWeight = FontWeight.Bold))
+    )
   }
 
   private fun strikethroughButton() = PostFormatterButton(

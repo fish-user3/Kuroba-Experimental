@@ -9,6 +9,7 @@ import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingCl
 import com.github.k1rakishou.chan.features.reply.data.Reply
 import com.github.k1rakishou.common.network.ProgressRequestBody
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -35,9 +36,17 @@ class GigglegridReplyCall(
     replyResponse.boardCode = replyChanDescriptor.boardCode()
 
     val postToken = gigglegridSite.postingClient.postToken()
+    val flags = gigglegridSite.settings.loadFlags(replyChanDescriptor.boardCode())
 
     val requestBody = gigglegridSite.replyManager.readReply(replyChanDescriptor) { reply ->
-      createRequestBody(reply, postToken, progressListener)
+      createRequestBody(
+        reply = reply,
+        draft = gigglegridSite.features.postDraft(replyChanDescriptor).value,
+        flags = flags,
+        postToken = postToken,
+        isNewThread = replyChanDescriptor is ChanDescriptor.CatalogDescriptor,
+        progressListener = progressListener
+      )
     }
 
     requestBuilder
@@ -51,70 +60,18 @@ class GigglegridReplyCall(
     gigglegridSite.postingClient.addCookies(requestBuilder)
   }
 
-  private fun createRequestBody(
-    reply: Reply,
-    postToken: String,
-    progressListener: ProgressRequestBody.ProgressRequestListener?
-  ): RequestBody {
-    val options = reply.options.trim()
-    val sage = options.equals("sage", ignoreCase = true)
-
-    val fields = linkedMapOf<String, Any>()
-    fields["name"] = reply.postName
-    if (replyChanDescriptor is ChanDescriptor.CatalogDescriptor) {
-      fields["subject"] = reply.subject
-    }
-    fields["body"] = reply.comment
-    fields["options"] = if (sage) "" else options
-    fields["sage"] = sage
-    fields["post_token"] = postToken
-
-    if (!reply.hasFiles()) {
-      val json = JsonObject()
-      fields.forEach { (name, value) ->
-        when (value) {
-          is Boolean -> json.addProperty(name, value)
-          else -> json.addProperty(name, value.toString())
-        }
-      }
-
-      return json.toString().toRequestBody(GigglegridPostingClient.JSON_MEDIA_TYPE)
-    }
-
-    val formBuilder = MultipartBody.Builder(createBoundary()).setType(MultipartBody.FORM)
-    fields.forEach { (name, value) -> formBuilder.addFormDataPart(name, value.toString()) }
-
-    val filesCount = reply.filesCount()
-    val spoilerIndices = mutableListOf<Int>()
-
-    reply.iterateFilesOrThrowIfEmpty { fileIndex, replyFile ->
-      val replyFileMeta = replyFile.getReplyFileMeta().unwrap()
-      var fileBody = replyFile.fileOnDisk.asRequestBody("application/octet-stream".toMediaType())
-
-      if (progressListener != null) {
-        fileBody = ProgressRequestBody(fileIndex + 1, filesCount, fileBody, progressListener)
-      }
-
-      if (replyFileMeta.spoiler) {
-        spoilerIndices += fileIndex
-      }
-
-      formBuilder.addFormDataPart("files", replyFileMeta.fileName, fileBody)
-    }
-
-    if (spoilerIndices.isNotEmpty()) {
-      formBuilder.addFormDataPart("spoiler_indices", spoilerIndices.joinToString(","))
-    }
-
-    return formBuilder.build()
-  }
-
   override suspend fun process(response: Response, result: String) {
     gigglegridSite.postingClient.storeCookies(response)
     parseReplyResponse(response.code, result, replyChanDescriptor, replyResponse)
+
+    if (replyResponse.posted) {
+      gigglegridSite.features.onPosted(replyChanDescriptor)
+    }
   }
 
   companion object {
+    // There are no passwords, own posts are recognized by the cookies. The app only lets to delete posts that have one.
+    private const val SESSION_PASSWORD = "session"
     private const val BOUNDARY_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
     /**
@@ -123,6 +80,70 @@ class GigglegridReplyCall(
      * */
     internal fun createBoundary(): String {
       return "----WebKitFormBoundary" + (0 until 16).map { BOUNDARY_ALPHABET.random() }.joinToString(separator = "")
+    }
+
+    internal fun createRequestBody(
+      reply: Reply,
+      draft: GigglegridPostDraft,
+      flags: List<String>,
+      postToken: String,
+      isNewThread: Boolean,
+      progressListener: ProgressRequestBody.ProgressRequestListener?
+    ): RequestBody {
+      val options = reply.options.trim()
+      val sage = options.equals("sage", ignoreCase = true)
+
+      val fields = linkedMapOf<String, Any>()
+      fields["name"] = reply.postName
+      if (isNewThread) {
+        fields["subject"] = reply.subject
+      }
+      fields["body"] = reply.comment
+      fields["options"] = if (sage) "" else options
+      fields["sage"] = sage
+      fields["vril"] = flags.joinToString(separator = " ")
+      fields += draft.toJsonFields()
+      fields["post_token"] = postToken
+
+      if (!reply.hasFiles()) {
+        val json = JsonObject()
+        fields.forEach { (name, value) ->
+          when (value) {
+            is Boolean -> json.addProperty(name, value)
+            is JsonElement -> json.add(name, value)
+            else -> json.addProperty(name, value.toString())
+          }
+        }
+
+        return json.toString().toRequestBody(GigglegridPostingClient.JSON_MEDIA_TYPE)
+      }
+
+      val formBuilder = MultipartBody.Builder(createBoundary()).setType(MultipartBody.FORM)
+      fields.forEach { (name, value) -> formBuilder.addFormDataPart(name, value.toString()) }
+
+      val filesCount = reply.filesCount()
+      val spoilerIndices = mutableListOf<Int>()
+
+      reply.iterateFilesOrThrowIfEmpty { fileIndex, replyFile ->
+        val replyFileMeta = replyFile.getReplyFileMeta().unwrap()
+        var fileBody = replyFile.fileOnDisk.asRequestBody("application/octet-stream".toMediaType())
+
+        if (progressListener != null) {
+          fileBody = ProgressRequestBody(fileIndex + 1, filesCount, fileBody, progressListener)
+        }
+
+        if (replyFileMeta.spoiler) {
+          spoilerIndices += fileIndex
+        }
+
+        formBuilder.addFormDataPart("files", replyFileMeta.fileName, fileBody)
+      }
+
+      if (spoilerIndices.isNotEmpty()) {
+        formBuilder.addFormDataPart("spoiler_indices", spoilerIndices.joinToString(","))
+      }
+
+      return formBuilder.build()
     }
 
     fun parseReplyResponse(
@@ -158,6 +179,7 @@ class GigglegridReplyCall(
         ?: 0L
       replyResponse.postNo = postNo
       replyResponse.pendingApproval = json.boolean("pending_approval") || postNo <= 0L
+      replyResponse.password = SESSION_PASSWORD
       replyResponse.posted = true
     }
   }
