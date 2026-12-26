@@ -36,7 +36,8 @@ import java.io.IOException
  * */
 open class VichanFormActions(
   site: CommonSite,
-  private val postsOnSitePage: Boolean = false
+  private val postsOnSitePage: Boolean = false,
+  private val postDrafts: VichanPostDrafts? = null
 ) : VichanActions(site) {
   private val captchaFlow = VichanCaptchaFlow()
 
@@ -59,6 +60,7 @@ open class VichanFormActions(
     replyResponse.postNo = result.postNo
     replyResponse.pendingApproval = result.threadNo <= 0L
     replyResponse.posted = true
+    postDrafts?.onPosted(replyChanDescriptor)
     return flowOf(SiteActions.PostResult.PostComplete(replyResponse))
   }
 
@@ -168,12 +170,14 @@ open class VichanFormActions(
 
     private suspend fun postOnSitePage(chanDescriptor: ChanDescriptor, ui: CaptchaUi): CaptchaSolution {
       val url = requireNotNull(site.urlHandler.desktopUrl(chanDescriptor, null, null)).toHttpUrl()
+      val draft = postDrafts?.get(chanDescriptor)?.value ?: VichanPostDraft()
       val fields = site.replyManager.readReply(chanDescriptor) { reply ->
         linkedMapOf(
           "name" to reply.postName,
           "email" to reply.options,
           "subject" to reply.subject,
-          "body" to reply.comment
+          "body" to reply.comment,
+          "embed" to draft.embedUrl
         )
       }
 
@@ -190,6 +194,8 @@ open class VichanFormActions(
           fields = fields.filterValues { value -> value.isNotEmpty() },
           files = files.map { (replyFile, meta) -> SitePostPage.PostFile(meta.fileName, replyFile.fileOnDisk) },
           spoiler = files.any { (_, meta) -> meta.spoiler },
+          formActions = draft.formActions,
+          checkboxes = if (chanDescriptor is ChanDescriptor.CatalogDescriptor) draft.threadOptions else emptySet(),
           cookies = site.requestModifier.getCloudFlareCookies(url),
           onCookies = { cookies -> storeCloudFlareCookies(url, cookies) }
         )

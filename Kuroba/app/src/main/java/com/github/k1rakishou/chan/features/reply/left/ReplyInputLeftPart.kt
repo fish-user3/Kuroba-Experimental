@@ -119,6 +119,15 @@ internal fun ReplyInputLeftPart(
       )
     }
 
+    replyLayoutState.vichanPostDraft?.let { draftFlow ->
+      VichanReplyButtons(
+        replyLayoutEnabled = replyLayoutEnabled,
+        isNewThread = replyLayoutState.isCatalogMode,
+        draftFlow = draftFlow,
+        onButtonClicked = replyLayoutViewModel::onVichanButtonClicked
+      )
+    }
+
     ReplyAttachments(
       replyLayoutEnabled = replyLayoutEnabled,
       replyLayoutState = replyLayoutState,

@@ -6,6 +6,7 @@ import java.io.File
 
 /**
  * @param fields values for the inputs of the post form
+ * @param formActions parts of the form that have to be opened
  * @param cookies are only added when WebView doesn't have a CloudFlare cookie of its own
  * @param onCookies called with all cookies of the page every time it is loaded
  * */
@@ -16,6 +17,8 @@ class SitePostPage(
   val fields: Map<String, String>,
   val files: List<PostFile>,
   val spoiler: Boolean,
+  val formActions: List<String> = emptyList(),
+  val checkboxes: Set<String> = emptySet(),
   val cookies: String?,
   val onCookies: (String) -> Unit
 ) {
@@ -86,11 +89,13 @@ class SitePostPage(
       spoiler: Boolean,
       hasFiles: Boolean,
       boardCode: String,
-      threadNo: Long
+      threadNo: Long,
+      formActions: List<String> = emptyList(),
+      checkboxes: Set<String> = emptySet()
     ): String {
       // Gson escapes everything that could end the string or the script
       return """
-(function(fields, spoiler, hasFiles, board, thread, css) {
+(function(fields, spoiler, hasFiles, board, thread, actions, checkboxes, css) {
   if (window.__kurobaFilled) { return false; }
   var body = document.querySelector('form[name="post"] textarea[name="body"], textarea[name="body"]');
   var form = body && body.form;
@@ -102,6 +107,14 @@ class SitePostPage(
   };
   if (hidden('board') !== board || hidden('thread') !== thread) { return false; }
   window.__kurobaFilled = true;
+  actions.forEach(function(action) {
+    var link = form.querySelector('[data-action="' + action + '"]');
+    if (link) { link.click(); }
+  });
+  checkboxes.forEach(function(name) {
+    var checkbox = form.querySelector('input[type="checkbox"][name="' + name + '"]');
+    if (checkbox && !checkbox.checked) { checkbox.click(); }
+  });
   Object.keys(fields).forEach(function(name) {
     var input = form.querySelector('input[name="' + name + '"], textarea[name="' + name + '"]');
     if (!input) { return; }
@@ -119,6 +132,7 @@ class SitePostPage(
     '[class*="challenge" i], [id*="challenge" i], [class*="turnstile" i]';
   var send = 'input[type="submit"], button[type="submit"]';
   var files = hasFiles ? ', input[type="file"], .dropzone, .file-thumbs' : '';
+  if (actions.length) { files += actions.map(function(action) { return ', #' + action.replace('-', '_'); }).join(''); }
   // The rest of the form is only needed when there is something that we don't know about
   var needed = document.querySelector(captcha) && form.querySelector(send) ? captcha + ', ' + send + files : null;
   function hideOthers(parent, selector, except) {
@@ -149,7 +163,8 @@ class SitePostPage(
   document.documentElement.classList.add('kuroba-form-only');
   window.scrollTo(0, 0);
   return true;
-})(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(boardCode)}, "${threadNo.takeIf { it > 0L } ?: ""}", ${gson.toJson(FORM_ONLY_CSS)});
+})(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(boardCode)}, "${threadNo.takeIf { it > 0L } ?: ""}",
+  ${gson.toJson(formActions)}, ${gson.toJson(checkboxes)}, ${gson.toJson(FORM_ONLY_CSS)});
       """.trim()
     }
 

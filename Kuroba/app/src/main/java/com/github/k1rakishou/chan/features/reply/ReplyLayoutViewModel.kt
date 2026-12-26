@@ -32,6 +32,7 @@ import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutHelper
 import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutState
 import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutVisibility
 import com.github.k1rakishou.chan.features.reply.data.SendReplyState
+import com.github.k1rakishou.chan.features.reply.left.VichanReplyButton
 import com.github.k1rakishou.chan.ui.captcha.CaptchaHolder
 import com.github.k1rakishou.chan.ui.compose.snackbar.SnackbarScope
 import com.github.k1rakishou.chan.ui.compose.snackbar.manager.SnackbarManagerFactory
@@ -638,6 +639,12 @@ class ReplyLayoutViewModel(
     }
   }
 
+  fun onVichanButtonClicked(button: VichanReplyButton) {
+    withReplyLayoutState<Unit> { replyLayoutState ->
+      replyLayoutViewCallbacks?.showVichanController(button, replyLayoutState)
+    }
+  }
+
   suspend fun getFlagInfoList(boardDescriptor: BoardDescriptor): List<LoadBoardFlagsUseCase.FlagInfo> {
     return boardFlagInfoRepository.getFlagInfoList(boardDescriptor)
   }
@@ -910,6 +917,7 @@ class ReplyLayoutViewModel(
     fun onDontKeepActivitiesSettingDetected()
     fun showFileStatusDialog(attachableFileStatus: AnnotatedString)
     fun showGigglegridController(button: GigglegridReplyState.Button, replyLayoutState: ReplyLayoutState)
+    fun showVichanController(button: VichanReplyButton, replyLayoutState: ReplyLayoutState)
   }
 
   class ReplyFileDoesNotExist(fileUUID: UUID) : ClientException("Reply file with UUID '${fileUUID}' does not exist")

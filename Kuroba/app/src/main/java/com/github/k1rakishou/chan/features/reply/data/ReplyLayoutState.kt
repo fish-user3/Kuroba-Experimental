@@ -28,8 +28,10 @@ import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.repository.BoardFlagInfoRepository
 import com.github.k1rakishou.chan.core.site.PostFormatterButton
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostDraft
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
+import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakSt
 import com.github.k1rakishou.chan.core.usecase.ClearPostingCookies
 import com.github.k1rakishou.chan.core.usecase.LoadBoardFlagsUseCase
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPostExtrasText
@@ -74,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onEach
@@ -185,6 +188,9 @@ class ReplyLayoutState(
     get() = _displayCaptchaPresolveButton
 
   var gigglegridReplyState by mutableStateOf<GigglegridReplyState?>(null)
+    private set
+
+  var vichanPostDraft by mutableStateOf<MutableStateFlow<VichanPostDraft>?>(null)
     private set
 
   val isCatalogMode: Boolean
@@ -1222,6 +1228,12 @@ class ReplyLayoutState(
     }
 
     gigglegridReplyState?.load()
+
+    if (vichanPostDraft == null) {
+      vichanPostDraft = (siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor()) as? SoyjakSt)
+        ?.postDrafts
+        ?.get(chanDescriptor)
+    }
   }
 
   private fun updateReplyFieldHintText() {

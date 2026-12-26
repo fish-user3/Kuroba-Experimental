@@ -78,7 +78,10 @@ internal sealed class MediaDownloadException(message: String) : Exception(messag
     )
 
     class HttpCodeException(val statusCode: Int) : MediaDownloadException("HttpCodeException statusCode: $statusCode") {
-        fun isUnsatisfiableRangeStatus(): Boolean = statusCode == 416
+        fun isUnsatisfiableRangeStatus(): Boolean = statusCode == UNSATISFIABLE_RANGE_STATUS
     }
 
+    companion object {
+        const val UNSATISFIABLE_RANGE_STATUS = 416
+    }
 }
