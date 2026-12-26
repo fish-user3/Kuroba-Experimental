@@ -108,22 +108,19 @@ class SiteIcon private constructor(
       })
   }
 
+  // The drawable of an icon with an url appears only once it's loaded. It must not change anything here because the list
+  // of sites crashes when its items change after they were added (they are compared by the hash code).
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (javaClass != other?.javaClass) return false
 
     other as SiteIcon
 
-    if (url != other.url) return false
-    if (drawable != other.drawable) return false
-
-    return true
+    return url == other.url && (url != null || drawable == other.drawable)
   }
 
   override fun hashCode(): Int {
-    var result = url?.hashCode() ?: 0
-    result = 31 * result + (drawable?.hashCode() ?: 0)
-    return result
+    return url?.hashCode() ?: drawable.hashCode()
   }
 
   companion object {
