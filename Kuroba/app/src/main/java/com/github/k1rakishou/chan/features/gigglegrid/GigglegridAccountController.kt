@@ -164,7 +164,8 @@ class GigglegridAccountController(
 
     launchCatching(onError = { throwable ->
       isLoading = false
-      error = throwable.errorMessageOrClassName()
+      // The name of the exception means nothing to the user
+      error = (throwable as? GigglegridPostingClient.ApiException)?.message ?: throwable.errorMessageOrClassName()
 
       if (throwable is GigglegridPostingClient.ApiException && throwable.isPassRequired) {
         onPassRequired()
