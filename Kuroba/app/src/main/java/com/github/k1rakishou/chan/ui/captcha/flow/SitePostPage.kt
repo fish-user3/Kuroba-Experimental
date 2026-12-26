@@ -13,6 +13,7 @@ import java.io.File
  * @param fields values for the inputs of the post form
  * @param formActions parts of the form that have to be opened
  * @param cookies are only added when WebView doesn't have a CloudFlare cookie of its own
+ * @param captcha was already solved by the user in the app, the post is sent right after the page is loaded
  * @param onCookies called with all cookies of the page every time it is loaded
  * */
 class SitePostPage(
@@ -26,6 +27,7 @@ class SitePostPage(
   val formActions: List<String> = emptyList(),
   val checkboxes: Set<String> = emptySet(),
   val cookies: String?,
+  val captcha: Captcha? = null,
   val onCookies: (String) -> Unit
 ) {
   /**
@@ -54,6 +56,11 @@ class SitePostPage(
       val VichanWithOwnButton = Form(text = "body", thread = "thread", board = "board", url = null, sentByOwnButton = true)
     }
   }
+
+  /**
+   * @param fields names and values of the inputs with the solution
+   * */
+  class Captcha(val fields: Map<String, String>)
 
   sealed interface Answer {
     data class Posted(val result: Result) : Answer
@@ -129,6 +136,7 @@ class SitePostPage(
       formActions: List<String> = emptyList(),
       checkboxes: Set<String> = emptySet(),
       cookies: String? = null,
+      captcha: Captcha? = null,
       onCookies: (String) -> Unit = {}
     ): SitePostPage {
       val files = replyManager.getSelectedFilesOrdered()
@@ -147,6 +155,7 @@ class SitePostPage(
         formActions = formActions,
         checkboxes = checkboxes,
         cookies = cookies,
+        captcha = captcha,
         onCookies = onCookies
       )
     }
@@ -261,7 +270,8 @@ class SitePostPage(
     }
 
     /**
-     * The result is "true" when the form was filled
+     * @param onlyForm false to leave the page as it is, only the text and the files of the user are added then
+     * @return a script, its result is "true" when the form was filled
      * */
     fun fillFormScript(
       fields: Map<String, String>,
@@ -271,11 +281,12 @@ class SitePostPage(
       threadNo: Long,
       formActions: List<String> = emptyList(),
       checkboxes: Set<String> = emptySet(),
-      form: Form = Form.Vichan
+      form: Form = Form.Vichan,
+      onlyForm: Boolean = true
     ): String {
       // Gson escapes everything that could end the string or the script
       return """
-(function(fields, spoiler, hasFiles, board, thread, actions, checkboxes, css, names) {
+(function(fields, spoiler, hasFiles, board, thread, actions, checkboxes, css, names, onlyForm) {
   // The user may have opened a file that somebody has uploaded
   if (window.__kurobaFilled || document.contentType !== 'text/html') { return false; }
   var text = 'textarea[name="' + names.text + '"]';
@@ -337,10 +348,10 @@ class SitePostPage(
     });
   }
   // Captchas may be outside of the form
-  for (var node = form; node && node !== document.body; node = node.parentElement) {
+  for (var node = onlyForm ? form : null; node && node !== document.body; node = node.parentElement) {
     hideOthers(node.parentElement, captcha, node);
   }
-  if (needed) { hideOthers(form, needed); }
+  if (onlyForm && needed) { hideOthers(form, needed); }
   // Everything that is added to the page later (like popups) is not hidden, but its parents may be
   new MutationObserver(function(mutations) {
     // Some other message may replace it right after that
@@ -354,6 +365,7 @@ class SitePostPage(
     });
   }).observe(document.body, { childList: true, subtree: true });
   form.classList.add('kuroba-form');
+  if (!onlyForm) { form.scrollIntoView(); return true; }
   var style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
@@ -362,7 +374,30 @@ class SitePostPage(
   return true;
 })(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(boardCode)}, "${threadNo.takeIf { it > 0L } ?: ""}",
   ${gson.toJson(formActions)}, ${gson.toJson(checkboxes)}, ${gson.toJson(if (form.sentByOwnButton) "$FORM_ONLY_CSS\n$OWN_BUTTON_CSS" else FORM_ONLY_CSS)},
-  ${gson.toJson(mapOf("text" to form.text, "thread" to form.thread, "board" to form.board, "url" to form.url?.toString()))});
+  ${gson.toJson(mapOf("text" to form.text, "thread" to form.thread, "board" to form.board, "url" to form.url?.toString()))}, $onlyForm);
+      """.trim()
+    }
+
+    /**
+     * The inputs of the captcha are only on the page when it was loaded there
+     * */
+    fun captchaScript(captcha: Captcha): String {
+      return """
+(function(fields) {
+  var form = document.querySelector('.kuroba-form');
+  if (!form) { return false; }
+  Object.keys(fields).forEach(function(name) {
+    var input = form.querySelector('[name="' + name + '"]');
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      form.appendChild(input);
+    }
+    input.value = fields[name];
+  });
+  return true;
+})(${gson.toJson(captcha.fields)});
       """.trim()
     }
 

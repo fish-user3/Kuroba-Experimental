@@ -15,11 +15,6 @@ interface CaptchaFlow {
     get() = false
 
   /**
-   * @return the page that will be needed for sending the post or null
-   * */
-  fun pageToPreload(chanDescriptor: ChanDescriptor): SitePagePreloader.Request? = null
-
-  /**
    * Is called before opening the captcha window.
    * @return null if the window is needed
    * */

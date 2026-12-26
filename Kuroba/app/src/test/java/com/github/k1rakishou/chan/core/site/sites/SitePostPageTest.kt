@@ -152,6 +152,7 @@ class SitePostPageTest {
     fun script(form: SitePostPage.Form) = SitePostPage.fillFormScript(emptyMap(), false, false, "soy", 12L, form = form)
     assertTrue(script(SitePostPage.Form.VichanWithOwnButton).contains("captcha-div"))
     assertFalse(script(SitePostPage.Form.Vichan).contains("captcha-div"))
+    assertTrue(script(SitePostPage.Form.VichanWithOwnButton).endsWith("}, true);"))
   }
 
   @Test
@@ -278,5 +279,15 @@ class SitePostPageTest {
     assertEquals(listOf("upload-embed", "upload-poll"), draft.formActions)
     assertNull(VichanPostDraft.parseEmbedUrl("javascript:alert(1)"))
     assertNull(VichanPostDraft.parseEmbedUrl("https://example.com/" + "a".repeat(200)))
+  }
+
+  @Test
+  fun `the solution of the captcha can not end the script`() {
+    val script = SitePostPage.captchaScript(SitePostPage.Captcha(mapOf("t-response" to "\"});alert(1);//</script>")))
+    assertTrue(script.contains("t-response"))
+    // The quote has to be escaped everywhere
+    assertFalse(Regex("(?<!\\\\)\"\\}\\);alert").containsMatchIn(script))
+    assertTrue(script.contains("\\\"});alert(1)"))
+    assertFalse(script.contains("</script>"))
   }
 }

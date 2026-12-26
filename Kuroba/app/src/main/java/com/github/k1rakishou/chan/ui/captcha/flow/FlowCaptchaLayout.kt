@@ -252,8 +252,7 @@ class FlowCaptchaLayout(
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     )
 
-    val preloadedWebView = if (page.form.sentByOwnButton) SitePagePreloader.take(page.url, context) else null
-    val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP, frame, preloadedWebView ?: WebView(context))
+    val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP, frame)
     val pageHeight = webView.layoutParams.height
     frame.webView = webView
     webView.setBackgroundColor(Color.WHITE)
@@ -325,15 +324,16 @@ class FlowCaptchaLayout(
     val currentLoader = SitePostPageLoader(
       webView = webView,
       page = page,
-      isPreloaded = preloadedWebView != null,
       confirmFiles = ::confirmFiles,
       nativeForm = nativeForm,
       onMessage = ::showStatus,
       onLoading = {
         if (page.form.sentByOwnButton) {
+          loadingView.text = getString(R.string.flow_captcha_page_loading)
           loadingView.visibility = VISIBLE
         }
       },
+      onWaiting = { seconds -> loadingView.text = getString(R.string.flow_captcha_page_waiting, seconds) },
       onContentHeight = { heightDp ->
         loadingView.visibility = GONE
         val height = heightDp
@@ -363,7 +363,7 @@ class FlowCaptchaLayout(
     listOfNotNull(wholePageButton, sendButton.takeIf { !page.form.sentByOwnButton }).forEach { view ->
       pageButtons.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
     }
-    if (page.form.url != null) {
+    if (page.form.url != null || page.form.sentByOwnButton) {
       val browserButton = ColorizableButton(context)
       browserButton.text = getString(R.string.flow_captcha_open_in_browser)
       browserButton.setOnClickListener {
@@ -408,13 +408,13 @@ class FlowCaptchaLayout(
   private fun createWebView(
     resultDeferred: CompletableDeferred<String>,
     heightDp: Float,
-    parent: ViewGroup = container,
-    webView: WebView = WebView(context)
+    parent: ViewGroup = container
   ): WebView {
     if (parent === container) {
       removeCaptchaViews()
     }
 
+    val webView = WebView(context)
     captchaViews += webView
 
     webView.settings.apply {

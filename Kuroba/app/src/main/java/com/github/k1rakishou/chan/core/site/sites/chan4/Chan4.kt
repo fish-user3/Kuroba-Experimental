@@ -59,8 +59,8 @@ class Chan4 : SiteBase(
     )
 
     settings += SiteSetting.SiteBooleanSetting(
-      settingName = "Post on the page of 4chan",
-      settingDescription = "Opens the real post form of 4chan with your post already filled in. " +
+      settingName = "Send posts through the page of 4chan",
+      settingDescription = "The captcha looks the same, but the post is sent by the page of 4chan in the background. " +
         "May help if posting from your IP range is blocked in the app but not in a browser.",
       setting = chan4Settings.postOnSitePage
     )

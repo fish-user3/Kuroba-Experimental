@@ -33,7 +33,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.io.IOException
@@ -46,11 +45,11 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class SitePostPageLoader(
   private val webView: WebView,
   private val page: SitePostPage,
-  private val isPreloaded: Boolean,
   private val confirmFiles: (names: List<String>, onResult: (Boolean) -> Unit) -> Unit,
   private val nativeForm: NativeForm,
   private val onMessage: (String) -> Unit,
   private val onLoading: () -> Unit,
+  private val onWaiting: (seconds: Int) -> Unit,
   private val onContentHeight: (heightDp: Int?) -> Unit,
   private val onNavigationBlocked: (String) -> Unit
 ) {
@@ -74,13 +73,18 @@ internal class SitePostPageLoader(
   private var prevState: SitePostForm? = null
   private var pageFinished = false
   private var formFilled = false
-  private var captchaRequested = false
   private var rejectedPagesCount = 0
+  private var isCaptchaSent = false
+  private var filledAt = 0L
+  private var finishedAt = 0L
   private var blockedPagesCount = 0
 
   // Are changed on a background thread
   @Volatile
   private var formSubmitted = false
+  @Volatile
+  var wasSubmitted = false
+    private set
   @Volatile
   private var lastBackgroundPostTime = 0L
 
@@ -227,7 +231,9 @@ internal class SitePostPageLoader(
       threadNo = page.threadNo,
       formActions = page.formActions,
       checkboxes = page.checkboxes,
-      form = page.form
+      form = page.form,
+      // The site may not like how the page was changed
+      onlyForm = rejectedPagesCount <= 1
     )
     webView.evaluateJavascript(SitePostPage.onlyOnSite(page.url, "if ($onlyWhen) { $script }")) { result ->
       val filled = result == "true"
@@ -235,6 +241,7 @@ internal class SitePostPageLoader(
 
       if (filled) {
         formFilled = true
+        filledAt = SystemClock.elapsedRealtime()
         if (page.files.isNotEmpty()) {
           attachJob?.cancel()
           attachJob = pageScope?.launch { attachFiles() }
@@ -251,41 +258,63 @@ internal class SitePostPageLoader(
       fillForm(onlyWhen = if (page.form.sentByOwnButton) SitePostPage.IS_PAGE_READY else SitePostPage.IS_FORM_READY)
     }
     if (!page.form.sentByOwnButton) {
+      page.captcha?.let { captcha -> sendWithCaptcha(captcha) }
       return
     }
 
-    updateContentHeight()
-    if (!formFilled || reloadRejectedPage() || captchaRequested) {
+    // Nothing on the page is clicked by the app, not even the button that shows the captcha
+    val now = SystemClock.elapsedRealtime()
+    if (formFilled) {
+      val timeLeft = filledAt + pageWaitTime - now
+      if (timeLeft > 0L) {
+        onWaiting(((timeLeft + 999L) / 1000L).toInt())
+        return
+      }
+
+      updateContentHeight()
+      reloadRejectedPage()
+    } else if (pageFinished && now - finishedAt > NO_FORM_WAIT_TIME_MS) {
+      // Something else (like the check of CloudFlare) that the user has to see
+      onContentHeight(null)
+    }
+  }
+
+  private suspend fun updateContentHeight() {
+    val height = evaluateForString(SitePostPage.CONTENT_HEIGHT_SCRIPT)?.toIntOrNull()?.takeIf { height -> height > 0 }
+    onContentHeight(height)
+  }
+
+  /**
+   * Is only done once, a captcha can't be used again
+   * */
+  private suspend fun sendWithCaptcha(captcha: SitePostPage.Captcha) {
+    if (isCaptchaSent || !formFilled || filesState == FilesState.Waiting) {
       return
     }
 
-    if (SitePostForm.parseState(evaluateForString(SitePostForm.STATE_SCRIPT)) == SitePostForm.CaptchaNotRequested) {
-      captchaRequested = true
-      evaluate(SitePostForm.REQUEST_CAPTCHA_SCRIPT)
+    isCaptchaSent = true
+    val isReady = filesState == FilesState.Added && evaluate(SitePostPage.captchaScript(captcha))
+    if (!isReady || !clickSend(canClick = { true })) {
+      usePage(null)
     }
   }
 
   /**
    * The site never accepts such a page anymore. It's only loaded again, the user has to send the post.
    * */
-  private suspend fun reloadRejectedPage(): Boolean {
+  private suspend fun reloadRejectedPage() {
     if (rejectedPagesCount >= MAX_REJECTED_PAGES || !evaluate(SitePostPage.IS_PAGE_REJECTED_SCRIPT)) {
-      return false
+      return
     }
 
     rejectedPagesCount++
-    Logger.d(TAG, "The site has rejected the page, count: $rejectedPagesCount, isPreloaded: $isPreloaded")
+    pageWaitTime = (pageWaitTime * 2).coerceAtMost(MAX_PAGE_WAIT_TIME_MS)
+    val state = evaluateForString(SitePostForm.STATE_SCRIPT)?.take(100)
+    val time = SystemClock.elapsedRealtime() - filledAt
+    Logger.d(TAG, "The site has rejected the page, count: $rejectedPagesCount, time: $time, " +
+      "files: ${page.files.size}, filesState: $filesState, form: $state")
     onMessage(getString(R.string.flow_captcha_page_rejected))
     webView.loadUrl(page.url.toString())
-    return true
-  }
-
-  private suspend fun updateContentHeight() {
-    val height = evaluateForString(SitePostPage.CONTENT_HEIGHT_SCRIPT)?.toIntOrNull()?.takeIf { height -> height > 0 }
-    // Something else (like the check of CloudFlare) may need all of the space
-    if (height != null || pageFinished) {
-      onContentHeight(height)
-    }
   }
 
   private suspend fun updateNativeForm() {
@@ -472,19 +501,13 @@ internal class SitePostPageLoader(
       webView.settings.domStorageEnabled = true
       webView.settings.builtInZoomControls = true
       webView.settings.displayZoomControls = false
-      val webViewClient = SitePageClient()
-      webView.webViewClient = webViewClient
+      webView.webViewClient = SitePageClient()
       webView.webChromeClient = SitePageChromeClient()
-      if (!isPreloaded || !isSitePage(webView.url)) {
-        setupCookies(webView, page.url, page.cookies)
-        webView.loadUrl(page.url.toString())
-      }
+      setupCookies()
+      webView.loadUrl(page.url.toString())
 
       return coroutineScope {
         pageScope = this
-        if (isPreloaded && webView.progress == 100) {
-          webView.url?.let { url -> webViewClient.onPageFinished(webView, url) }
-        }
         launch {
           while (true) {
             delay(POLL_INTERVAL_MS)
@@ -604,6 +627,22 @@ internal class SitePostPageLoader(
     return withTimeoutOrNull(SCRIPT_TIMEOUT_MS) { scriptResult.await() }
   }
 
+  private fun setupCookies() {
+    val cookieManager = CookieManager.getInstance()
+    cookieManager.setAcceptCookie(true)
+    // Captchas are shown in iframes
+    cookieManager.setAcceptThirdPartyCookies(webView, true)
+
+    val url = page.url.toString()
+    if (cookieManager.getCookie(url)?.contains(CloudFlareInterceptor.COOKIE_CF_CLEARANCE) == true) {
+      return
+    }
+
+    CookieBuilder(page.cookies).cookieParts().forEach { cookie ->
+      cookieManager.setCookie(url, "${cookie.key}=${cookie.value}; Path=/; Secure; HttpOnly")
+    }
+  }
+
   private fun checkPostedWithoutReload() {
     if (lastBackgroundPostTime == 0L || !isSitePage(webView.url)) {
       return
@@ -654,6 +693,7 @@ internal class SitePostPageLoader(
       ) {
         if (request.isForMainFrame) {
           formSubmitted = true
+          wasSubmitted = true
         } else if (listOf("Origin", "Referer").all { name -> page.isSentBySite(request.requestHeaders[name]) }) {
           // Ads can send requests like that too
           lastBackgroundPostTime = SystemClock.elapsedRealtime()
@@ -670,7 +710,7 @@ internal class SitePostPageLoader(
       shownImageId = null
       pageFinished = false
       formFilled = false
-      captchaRequested = false
+      filledAt = 0L
       onLoading()
 
       if (url != ABOUT_BLANK && shouldBlock(url)) {
@@ -701,6 +741,7 @@ internal class SitePostPageLoader(
       CookieManager.getInstance().getCookie(page.url.toString())?.let { cookies -> page.onCookies(cookies) }
 
       pageFinished = true
+      finishedAt = SystemClock.elapsedRealtime()
       // Only the first page after sending counts, the user may open any other post if there was an error
       val sentByForm = formSubmitted
       formSubmitted = false
@@ -746,6 +787,7 @@ internal class SitePostPageLoader(
             formSubmitted = false
             // Its messages would replace the error
             pageSendJob?.cancel()
+            nativeForm.onSiteError(SitePostForm.cleanError(answer.message))
             usePage(getString(R.string.flow_captcha_site_says, SitePostForm.cleanError(answer.message)))
             // There is no form next to the error
             if (!result.isCompleted) {
@@ -838,6 +880,7 @@ internal class SitePostPageLoader(
    * Is shown instead of the page for as long as nothing on the page is needed
    * */
   interface NativeForm {
+    fun onSiteError(message: String) = Unit
     fun showPage(message: String?)
     fun hidePage()
     fun showMessage(text: String)
@@ -873,27 +916,17 @@ internal class SitePostPageLoader(
     private const val FILES_DIR_PREFIX = "post_"
     private const val ABOUT_BLANK = "about:blank"
 
+    private const val NO_FORM_WAIT_TIME_MS = 1_000L
+    private const val PAGE_WAIT_TIME_MS = 10_000L
+    private const val MAX_PAGE_WAIT_TIME_MS = 40_000L
+
+    // Soyjak.st doesn't accept posts from a page that was opened just before that. The time isn't known, so it's longer
+    // for all of the next posts too after the site has rejected one. Is only used on the main thread.
+    private var pageWaitTime = PAGE_WAIT_TIME_MS
+
     private val openedPagesCount = AtomicInteger(0)
 
     val isPageOpened: Boolean
-      get() = openedPagesCount.get() > 0 || SitePagePreloader.isPageLoaded
-
-    /**
-     * @param cookies are only added when WebView doesn't have a CloudFlare cookie of its own
-     * */
-    fun setupCookies(webView: WebView, url: HttpUrl, cookies: String?) {
-      val cookieManager = CookieManager.getInstance()
-      cookieManager.setAcceptCookie(true)
-      // Captchas are shown in iframes
-      cookieManager.setAcceptThirdPartyCookies(webView, true)
-
-      if (cookieManager.getCookie(url.toString())?.contains(CloudFlareInterceptor.COOKIE_CF_CLEARANCE) == true) {
-        return
-      }
-
-      CookieBuilder(cookies).cookieParts().forEach { cookie ->
-        cookieManager.setCookie(url.toString(), "${cookie.key}=${cookie.value}; Path=/; Secure; HttpOnly")
-      }
-    }
+      get() = openedPagesCount.get() > 0
   }
 }

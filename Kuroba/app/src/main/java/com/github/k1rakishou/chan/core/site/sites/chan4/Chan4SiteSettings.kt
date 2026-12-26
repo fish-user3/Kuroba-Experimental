@@ -1,5 +1,6 @@
 package com.github.k1rakishou.chan.core.site.sites.chan4
 
+import android.webkit.CookieManager
 import com.github.k1rakishou.chan.core.site.SiteDependencies
 import com.github.k1rakishou.chan.core.site.settings.SiteSpecificSettings
 import com.github.k1rakishou.common.KurobaCookie
@@ -57,6 +58,10 @@ class Chan4SiteSettings(
       default = "0"
     )
   }
+
+  // See storePostingCookieOfWebView()
+  @Volatile
+  private var lastWebViewCookie: String? = null
 
   // 4chan_pass cookie
   val postingCookie by lazy {
@@ -149,11 +154,76 @@ class Chan4SiteSettings(
 
     Logger.debug(TAG) { "storePostingCookie() storing a new '${Chan4.POSTING_COOKIE}' cookie" }
     postingCookie.write(newCookie)
+    sendPostingCookieToWebView()
+  }
+
+  /**
+   * The captcha is loaded by the app but the post is sent by the page, for 4chan it must be the same poster
+   * */
+  suspend fun sendPostingCookieToWebView() {
+    val value = postingCookie.read()?.value
+    if (value == null || !postOnSitePage.read() || !isPostingCookieValid(value) || value == readWebViewCookie()?.value) {
+      return
+    }
+
+    lastWebViewCookie = value
+    withWebViewCookies { cookieManager ->
+      cookieManager.setCookie(
+        SYS_URL,
+        "${Chan4.POSTING_COOKIE}=$value; Domain=.4chan.org; Path=/; Max-Age=$WEB_VIEW_COOKIE_LIFETIME_SEC; Secure; HttpOnly"
+      )
+    }
+  }
+
+  /**
+   * 4chan has already accepted posts with the cookie of the page, so that one is preferred
+   * */
+  suspend fun storePostingCookieOfWebView() {
+    if (!postOnSitePage.read() || !captchaSettings.read().rememberCaptchaCookies) {
+      return
+    }
+
+    val webViewCookie = readWebViewCookie()
+      ?: return
+    // The one of the app was changed since then if it's a different one
+    if (webViewCookie.value == lastWebViewCookie) {
+      return
+    }
+
+    lastWebViewCookie = webViewCookie.value
+    if (webViewCookie.value != postingCookie.read()?.value) {
+      postingCookie.write(webViewCookie)
+    }
+  }
+
+  fun clearPostingCookieOfWebView() {
+    withWebViewCookies { cookieManager ->
+      cookieManager.setCookie(SYS_URL, "${Chan4.POSTING_COOKIE}=; Domain=.4chan.org; Path=/; Max-Age=0; Secure")
+      cookieManager.setCookie(SYS_URL, "${Chan4.POSTING_COOKIE}=; Path=/; Max-Age=0; Secure")
+    }
+  }
+
+  private fun readWebViewCookie(): KurobaCookie? {
+    return withWebViewCookies { cookieManager -> cookieManager.getCookie(SYS_URL) }
+      ?.let { cookies -> KurobaCookie.fromRawCookie(cookies, Chan4.POSTING_COOKIE) }
+      ?.takeIf { cookie -> isPostingCookieValid(cookie.value) && cookie.value != DELETED_COOKIE_VALUE }
+  }
+
+  private fun <T> withWebViewCookies(func: (CookieManager) -> T): T? {
+    return try {
+      func(CookieManager.getInstance())
+    } catch (error: RuntimeException) {
+      // WebView is not installed or is being updated
+      Logger.e(TAG, "withWebViewCookies() error", error)
+      null
+    }
   }
 
   companion object {
     private const val TAG = "Chan4SiteSettings"
     private const val SET_COOKIE_HEADER = "Set-Cookie"
+    private const val SYS_URL = "https://sys.4chan.org/"
+    private const val WEB_VIEW_COOKIE_LIFETIME_SEC = 180 * 24 * 60 * 60
     private const val DELETED_COOKIE_VALUE = "deleted"
 
     private val COOKIE_VALUE_REGEX = Regex("[\\x21-\\x3A\\x3C-\\x7E]{1,4096}")
