@@ -19,39 +19,47 @@ class GigglegridCommentParser(kurobaSettings: KurobaSettings) : CommentParser(ku
         .withCssClass("emote")
         .action { _, _, _, imgTag -> imgTag.attrUnescapedOrNull("alt") }
     )
-    addRule(
-      StyleRule.tagRule("span")
-        .withCssClass("oy-redtext")
-        .bold()
-        .foregroundColorId(ChanThemeColorId.AccentColor)
-    )
-    addRule(StyleRule.tagRule("span").withCssClass("oy-spoiler").link(PostLinkable.Type.SPOILER))
-    addRule(StyleRule.tagRule("span").withCssClass("oy-bold").bold())
-    addRule(StyleRule.tagRule("span").withCssClass("oy-italic").italic())
-    addRule(StyleRule.tagRule("span").withCssClass("oy-underline").underline())
-    addRule(StyleRule.tagRule("span").withCssClass("oy-strikethrough").strikeThrough())
-    addRule(StyleRule.tagRule("span").withCssClass("oy-glow").bold())
+    addRule(markupRule("redtext", "red").bold().foregroundColorId(ChanThemeColorId.AccentColor))
+    addRule(markupRule("spoiler").link(PostLinkable.Type.SPOILER))
+    addRule(markupRule("bold").bold())
+    addRule(markupRule("italic").italic())
+    addRule(markupRule("underline").underline())
+    addRule(markupRule("strikethrough").strikeThrough())
+    addRule(markupRule("code").monospace())
+    addRule(markupRule("sjis", "aa").monospace())
 
-    TEXT_COLORS.forEach { (cssClass, colors) ->
-      addRule(
-        StyleRule.tagRule("span")
-          .withCssClass(cssClass)
-          .bold()
-          .action { _, _, text, _ -> text?.let { colorize(text, colors) } }
-      )
+    TEXT_COLORS.forEach { (names, colors) ->
+      addRule(markupRule(names.first, names.second).bold().colored(colors))
     }
+
+    // Those two are sent with the class names of vichan and are not bold
+    addRule(StyleRule.tagRule("span").withCssClass("orangetext").withCssClass("oy-markup-orange").colored(ORANGE))
+    addRule(StyleRule.tagRule("span").withCssClass("pinktext").withCssClass("oy-markup-pink").colored(PINK))
+  }
+
+  // The API uses the first name, the pages of the site use the second one
+  private fun markupRule(kind: String, cssName: String = kind): StyleRule {
+    return StyleRule.tagRule("span").withCssClass("oy-$kind").withCssClass("oy-markup-$cssName")
+  }
+
+  private fun StyleRule.colored(colors: List<Long>): StyleRule {
+    return action { _, _, text, _ -> text?.let { colorize(text, colors) } }
   }
 
   companion object {
-    private val RAINBOW = listOf(0xFFE53935, 0xFFFB8C00, 0xFFC0A000, 0xFF43A047, 0xFF1E88E5, 0xFF8E24AA)
+    private val ORANGE = listOf(0xFFE67E00)
+    private val PINK = listOf(0xFFE84E9A)
+    private val RAINBOW = listOf(0xFFE53935, 0xFFFB8C00, 0xFFFDD835, 0xFF43A047, 0xFF1E88E5, 0xFF5E35B1, 0xFFD81B60)
 
+    // The same colors as on the site, except for the blue and the yellow ones which can't be read on some of the themes
     private val TEXT_COLORS = mapOf(
-      "oy-bluetext" to listOf(0xFF3B82F6),
-      "oy-purpletext" to listOf(0xFFA855F7),
-      "oy-neongreen" to listOf(0xFF22C55E),
-      "oy-yellowtext" to listOf(0xFFD4A106),
-      "oy-discord_ping" to listOf(0xFF7289DA),
-      "oy-rainbow" to RAINBOW
+      ("bluetext" to "blue") to listOf(0xFF3B5BDB),
+      ("purpletext" to "purple") to listOf(0xFFAE00A9),
+      ("neongreen" to "neongreen") to listOf(0xFF1BFF00),
+      ("yellowtext" to "yellow") to listOf(0xFFD4A106),
+      ("glow" to "glow") to listOf(0xFF00FE20),
+      ("discord_ping" to "ping") to listOf(0xFF7289DA),
+      ("rainbow" to "rainbow") to RAINBOW
     )
 
     // The spans are needed for every character, so don't do it for the whole wall of text
