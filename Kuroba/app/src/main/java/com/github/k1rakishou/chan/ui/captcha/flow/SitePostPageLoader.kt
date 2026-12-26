@@ -32,6 +32,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
@@ -46,6 +47,7 @@ internal class SitePostPageLoader(
   private val webView: WebView,
   private val page: SitePostPage,
   private val confirmFiles: (names: List<String>, onResult: (Boolean) -> Unit) -> Unit,
+  private val nativeForm: NativeForm,
   private val onMessage: (String) -> Unit,
   private val onNavigationBlocked: (String) -> Unit
 ) {
@@ -53,6 +55,16 @@ internal class SitePostPageLoader(
   private var unusedFiles = listOf<Uri>()
   private var pageScope: CoroutineScope? = null
   private var attachJob: Job? = null
+
+  private var pageOnly = page.onlyOnPage
+  private var filesState = if (page.files.isEmpty()) FilesState.Added else FilesState.Waiting
+  private var shownImageId: String? = null
+  private var sentAt = 0L
+  private var sentWithoutCaptcha = false
+  private var siteError: String? = null
+  private var stateSince = 0L
+  private var prevState: SitePostForm? = null
+  private var pageFinished = false
 
   // Are changed on a background thread
   @Volatile
@@ -71,6 +83,148 @@ internal class SitePostPageLoader(
   fun toggleWholePage() {
     if (isSitePage(webView.url)) {
       webView.evaluateJavascript(SitePostPage.onlyOnSite(page.url, SitePostPage.TOGGLE_WHOLE_PAGE_SCRIPT), null)
+    }
+  }
+
+  /**
+   * @param message is why the page has to be used
+   * */
+  fun usePage(message: String?) {
+    pageOnly = true
+    nativeForm.showPage(message)
+  }
+
+  fun tapImage(x: Float, y: Float) {
+    pageScope?.launch { evaluate(SitePostForm.tapImageScript(x, y)) }
+  }
+
+  fun requestNewCaptcha() {
+    pageScope?.launch {
+      siteError = null
+      shownImageId = null
+      nativeForm.showMessage(getString(R.string.flow_captcha_loading))
+      evaluate(SitePostForm.REQUEST_CAPTCHA_SCRIPT)
+    }
+  }
+
+  fun send(captchaText: String?) {
+    if (sentAt > 0L) {
+      return
+    }
+
+    sentAt = SystemClock.elapsedRealtime()
+    siteError = null
+    nativeForm.showMessage(getString(R.string.flow_captcha_sending))
+
+    pageScope?.launch {
+      val entered = captchaText == null || evaluate(SitePostForm.enterTextScript(captchaText))
+      if (!entered || !evaluate(SitePostForm.SEND_SCRIPT)) {
+        sentAt = 0L
+        usePage(getString(R.string.flow_captcha_page_needed))
+      }
+    }
+  }
+
+  private suspend fun updateNativeForm() {
+    val now = SystemClock.elapsedRealtime()
+
+    if (sentAt > 0L) {
+      val error = SitePostForm.parseError(evaluateForString(SitePostForm.TAKE_ERROR_SCRIPT))
+      if (error != null && !pageOnly) {
+        onSiteError(error)
+      } else if (now - sentAt > SEND_TIMEOUT_MS) {
+        sentAt = 0L
+        // It must not be sent again without the user knowing
+        usePage(getString(R.string.flow_captcha_no_answer))
+      }
+      return
+    }
+
+    val state = SitePostForm.parseState(evaluateForString(SitePostForm.STATE_SCRIPT))
+    if (pageOnly || sentAt > 0L) {
+      return
+    }
+
+    if (state != prevState) {
+      prevState = state
+      stateSince = now
+    }
+    val stateTime = now - stateSince
+
+    if (state != SitePostForm.NotLoaded && state != SitePostForm.NeedsPage) {
+      nativeForm.hidePage()
+
+      if (filesState == FilesState.Failed) {
+        usePage(getString(R.string.flow_captcha_attach_files_manually))
+        return
+      }
+      if (filesState == FilesState.Waiting) {
+        nativeForm.showMessage(getString(R.string.flow_captcha_adding_files))
+        return
+      }
+    }
+
+    when (state) {
+      SitePostForm.NotLoaded -> {
+        if (stateTime > (if (pageFinished) NO_FORM_TIME_MS else PAGE_LOAD_TIME_MS)) {
+          nativeForm.showPage(null)
+        }
+      }
+      SitePostForm.NeedsPage -> nativeForm.showPage(getString(R.string.flow_captcha_page_needed))
+      SitePostForm.NoCaptcha -> {
+        // The page needs some time to find out whether there has to be a captcha
+        if (stateTime > NO_CAPTCHA_TIME_MS) {
+          if (sentWithoutCaptcha) {
+            usePage(siteError)
+          } else {
+            sentWithoutCaptcha = true
+            send(null)
+          }
+        }
+      }
+      SitePostForm.CaptchaNotRequested -> {
+        nativeForm.showMessage(getString(R.string.flow_captcha_loading))
+        evaluate(SitePostForm.REQUEST_CAPTCHA_SCRIPT)
+      }
+      SitePostForm.CaptchaLoading -> {
+        if (stateTime > CAPTCHA_LOAD_TIME_MS) {
+          usePage(getString(R.string.flow_captcha_page_needed))
+        }
+      }
+      is SitePostForm.Captcha -> showCaptcha(state)
+    }
+  }
+
+  private suspend fun showCaptcha(captcha: SitePostForm.Captcha) {
+    if (captcha.imageId == shownImageId) {
+      return
+    }
+
+    val image = SitePostForm.parseImage(evaluateForString(SitePostForm.IMAGE_SCRIPT))
+    if (sentAt > 0L || pageOnly) {
+      return
+    }
+
+    val message = listOfNotNull(siteError, captcha.hint.takeIf { it.isNotEmpty() }).joinToString(separator = "\n")
+    if (image == null || !nativeForm.showCaptcha(image, message)) {
+      usePage(getString(R.string.flow_captcha_page_needed))
+      return
+    }
+    shownImageId = captcha.imageId
+  }
+
+  private fun onSiteError(message: String) {
+    if (pageOnly) {
+      onMessage(message)
+      return
+    }
+
+    val wasSent = sentAt > 0L
+    sentAt = 0L
+    siteError = message
+    shownImageId = null
+    if (wasSent && WRONG_CAPTCHA_REGEX.containsMatchIn(message)) {
+      pageScope?.launch { evaluate(SitePostForm.REQUEST_CAPTCHA_SCRIPT) }
     }
   }
 
@@ -105,6 +259,12 @@ internal class SitePostPageLoader(
             checkPostedWithoutReload()
           }
         }
+        launch {
+          while (true) {
+            delay(FORM_INTERVAL_MS)
+            updateNativeForm()
+          }
+        }
 
         result.await().also {
           pageScope = null
@@ -133,7 +293,7 @@ internal class SitePostPageLoader(
   private suspend fun attachFiles() {
     val files = page.files
     if (files.sumOf { postFile -> postFile.file.length() } > MAX_ATTACHED_SIZE) {
-      onMessage(getString(R.string.flow_captcha_attach_files_manually))
+      onFilesNotAttached()
       return
     }
 
@@ -151,7 +311,16 @@ internal class SitePostPageLoader(
       false
     }
 
-    if (!attached) {
+    if (attached) {
+      filesState = FilesState.Added
+    } else {
+      onFilesNotAttached()
+    }
+  }
+
+  private fun onFilesNotAttached() {
+    filesState = FilesState.Failed
+    if (pageOnly) {
       onMessage(getString(R.string.flow_captcha_attach_files_manually))
     }
   }
@@ -186,14 +355,17 @@ internal class SitePostPageLoader(
     }
   }
 
-  private suspend fun evaluate(script: String): Boolean {
+  private suspend fun evaluate(script: String): Boolean = evaluateForString(script) == "true"
+
+  private suspend fun evaluateForString(script: String): String? {
     if (!isSitePage(webView.url)) {
-      return false
+      return null
     }
 
-    val scriptResult = CompletableDeferred<Boolean>()
-    webView.evaluateJavascript(SitePostPage.onlyOnSite(page.url, script)) { value -> scriptResult.complete(value == "true") }
-    return scriptResult.await()
+    val scriptResult = CompletableDeferred<String?>()
+    webView.evaluateJavascript(SitePostPage.onlyOnSite(page.url, script)) { value -> scriptResult.complete(value) }
+    // Is never called when the page is changed at the same time
+    return withTimeoutOrNull(SCRIPT_TIMEOUT_MS) { scriptResult.await() }
   }
 
   private fun setupCookies() {
@@ -274,6 +446,9 @@ internal class SitePostPageLoader(
     // shouldOverrideUrlLoading() is not called for POST requests and everything on Android 6
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
       attachJob?.cancel()
+      filesState = if (page.files.isEmpty()) FilesState.Added else FilesState.Waiting
+      shownImageId = null
+      pageFinished = false
 
       if (url != ABOUT_BLANK && shouldBlock(url)) {
         view.stopLoading()
@@ -289,6 +464,7 @@ internal class SitePostPageLoader(
 
       CookieManager.getInstance().getCookie(page.url.toString())?.let { cookies -> page.onCookies(cookies) }
 
+      pageFinished = true
       // Only the first page after sending counts, the user may open any other post if there was an error
       val sentByForm = formSubmitted
       formSubmitted = false
@@ -299,6 +475,10 @@ internal class SitePostPageLoader(
       if (posted != null && (sentByForm || isOpenedByNewThread(posted))) {
         result.complete(posted)
         return
+      }
+      if (sentByForm) {
+        // There is the error of the site instead of the form
+        sentAt = 0L
       }
 
       val script = SitePostPage.fillFormScript(
@@ -365,7 +545,7 @@ internal class SitePostPageLoader(
     override fun onJsAlert(view: WebView, url: String, message: String?, result: JsResult): Boolean {
       // Vichan shows errors like this
       if (isSitePage(url)) {
-        onMessage(message.orEmpty().take(MAX_MESSAGE_LENGTH))
+        onSiteError(message.orEmpty().take(MAX_MESSAGE_LENGTH))
       }
 
       result.confirm()
@@ -388,12 +568,36 @@ internal class SitePostPageLoader(
     }
   }
 
+  private enum class FilesState { Waiting, Added, Failed }
+
+  /**
+   * Is shown instead of the page for as long as nothing on the page is needed
+   * */
+  interface NativeForm {
+    fun showPage(message: String?)
+    fun hidePage()
+    fun showMessage(text: String)
+
+    /**
+     * @return false if [base64Image] is not an image
+     * */
+    fun showCaptcha(base64Image: String, message: String): Boolean
+  }
+
   companion object {
     private const val TAG = "SitePostPageLoader"
     private const val MAX_ATTACHED_SIZE = 32L * 1024 * 1024
     private const val FILE_PART_SIZE = 768 * 1024
     private const val ATTACH_CHECKS = 10
     private const val POLL_INTERVAL_MS = 1000L
+    private const val FORM_INTERVAL_MS = 400L
+    private const val SCRIPT_TIMEOUT_MS = 15_000L
+    private const val PAGE_LOAD_TIME_MS = 30_000L
+    private const val NO_FORM_TIME_MS = 3_000L
+    private const val NO_CAPTCHA_TIME_MS = 5_000L
+    private const val CAPTCHA_LOAD_TIME_MS = 20_000L
+    private const val SEND_TIMEOUT_MS = 90_000L
+    private val WRONG_CAPTCHA_REGEX = Regex("captcha|verif", RegexOption.IGNORE_CASE)
     private const val NEW_THREAD_REDIRECT_TIME_MS = 15_000L
     private const val MAX_MESSAGE_LENGTH = 300
     private const val FILES_DIR_PREFIX = "post_"

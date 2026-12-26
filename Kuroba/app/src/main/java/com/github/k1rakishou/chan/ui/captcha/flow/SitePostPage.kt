@@ -22,6 +22,12 @@ class SitePostPage(
   val cookies: String?,
   val onCookies: (String) -> Unit
 ) {
+  /**
+   * The poll can only be filled in on the page
+   * */
+  val onlyOnPage: Boolean
+    get() = POLL_ACTION in formActions
+
   class PostFile(val name: String, val file: File)
 
   /**
@@ -44,6 +50,7 @@ class SitePostPage(
   }
 
   companion object {
+    const val POLL_ACTION = "upload-poll"
     private const val MAX_FILE_NAME_BYTES = 200
     private const val MAX_EXTENSION_LENGTH = 10
     private val POSTED_URL_REGEX = Regex("/(?:res|thread)/(\\d+)[^/]*$")

@@ -7,6 +7,7 @@ import com.github.k1rakishou.chan.core.site.http.addOriginHeader
 import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakStApi
 import com.github.k1rakishou.chan.features.view.media.element.UnsupportedMediaView
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
 import com.github.k1rakishou.common.CookieBuilder
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
@@ -64,6 +65,33 @@ class SitePostPageTest {
     assertFalse(script.contains("\"});alert(1)") && !script.contains("\\\"});alert(1)"))
     assertFalse(script.contains("</script>"))
     assertFalse(script.contains("\u2028"))
+  }
+
+  @Test
+  fun `state of the form`() {
+    assertEquals(SitePostForm.NotLoaded, SitePostForm.parseState(null))
+    assertEquals(SitePostForm.NotLoaded, SitePostForm.parseState("null"))
+    assertEquals(SitePostForm.NotLoaded, SitePostForm.parseState("[1"))
+    assertEquals(SitePostForm.NeedsPage, SitePostForm.parseState("""{"state":"page"}"""))
+    assertEquals(
+      SitePostForm.Captcha("2", "Type the name:"),
+      SitePostForm.parseState("""{"state":"captcha","image":"2","hint":" Type\n the name: "}""")
+    )
+    assertEquals("Wrong captcha", SitePostForm.parseError("""{"error":"Wrong captcha"}"""))
+    assertNull(SitePostForm.parseError("null"))
+  }
+
+  @Test
+  fun `image of the captcha`() {
+    assertEquals("AbC+/=", SitePostForm.parseImage("\"data:image/png;base64,AbC+/=\""))
+    assertNull(SitePostForm.parseImage("null"))
+    assertNull(SitePostForm.parseImage("\"https://soyjak.st/a.png\""))
+  }
+
+  @Test
+  fun `the text of the captcha can't get out of the script`() {
+    val script = SitePostForm.enterTextScript("\");alert(1);//</script>")
+    assertFalse(script.contains("(\"\");alert(1)") || script.contains("</script>"))
   }
 
   @Test

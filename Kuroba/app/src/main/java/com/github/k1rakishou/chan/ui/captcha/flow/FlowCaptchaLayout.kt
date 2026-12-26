@@ -16,6 +16,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.concurrency.KurobaCoroutineScope
@@ -176,39 +177,105 @@ class FlowCaptchaLayout(
   }
 
   override suspend fun awaitPostOnSitePage(page: SitePostPage): SitePostPage.Result {
-    val status = when (page.files.size) {
+    val pageMessage = when (page.files.size) {
       0 -> getString(R.string.flow_captcha_post_on_site)
       else -> getString(R.string.flow_captcha_post_on_site_with_files, page.files.size)
     }
-    showStatus(status)
 
-    val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP)
+    removeCaptchaViews()
+    // The page has to be visible for its scripts to work, it's covered by the form
+    val frame = FrameLayout(context)
+    captchaViews += frame
+    container.addView(frame, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP, frame)
+    val pageHeight = webView.layoutParams.height
     webView.setBackgroundColor(Color.WHITE)
-    val loader = SitePostPageLoader(
+
+    val pageButtons = LinearLayout(context)
+    val openPageButton = ColorizableButton(context)
+    var loader: SitePostPageLoader? = null
+
+    val formView = SitePostFormView(
+      context = context,
+      accentColor = themeEngine.chanTheme.accentColor,
+      listener = object : SitePostFormView.Listener {
+        override fun onImageTapped(x: Float, y: Float) {
+          loader?.tapImage(x, y)
+        }
+
+        override fun onNewCaptchaClicked() {
+          loader?.requestNewCaptcha()
+        }
+
+        override fun onSendClicked(captchaText: String) {
+          loader?.send(captchaText)
+        }
+      }
+    )
+    formView.setBackgroundColor(themeEngine.chanTheme.backColor)
+    frame.addView(formView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    fun switchTo(isPage: Boolean) {
+      formView.visibility = if (isPage) GONE else VISIBLE
+      openPageButton.visibility = formView.visibility
+      statusView.visibility = if (isPage) VISIBLE else GONE
+      pageButtons.visibility = statusView.visibility
+      val height = if (isPage) pageHeight else formView.minimumHeight
+      if (webView.layoutParams.height != height) {
+        webView.layoutParams = webView.layoutParams.apply { this.height = height }
+      }
+    }
+
+    val nativeForm = object : SitePostPageLoader.NativeForm {
+      override fun showPage(message: String?) {
+        if (message != null || statusView.visibility != VISIBLE) {
+          showStatus(message ?: pageMessage)
+        }
+        switchTo(isPage = true)
+      }
+
+      override fun hidePage() = switchTo(isPage = false)
+
+      override fun showMessage(text: String) = formView.showMessage(text)
+
+      override fun showCaptcha(base64Image: String, message: String): Boolean = formView.showCaptcha(base64Image, message)
+    }
+
+    val currentLoader = SitePostPageLoader(
       webView = webView,
       page = page,
       confirmFiles = ::confirmFiles,
+      nativeForm = nativeForm,
       onMessage = ::showStatus,
       onNavigationBlocked = { host -> showStatus(getString(R.string.flow_captcha_navigation_blocked, host)) }
     )
+    loader = currentLoader
+
+    openPageButton.text = getString(R.string.flow_captcha_open_page)
+    openPageButton.setOnClickListener { currentLoader.usePage(null) }
 
     // In case the site doesn't tell that the post was sent
     val button = ColorizableButton(context)
     button.text = getString(R.string.flow_captcha_post_was_sent)
-    button.setOnClickListener { loader.finish() }
+    button.setOnClickListener { currentLoader.finish() }
 
     val wholePageButton = ColorizableButton(context)
     wholePageButton.text = getString(R.string.flow_captcha_whole_page)
-    wholePageButton.setOnClickListener { loader.toggleWholePage() }
+    wholePageButton.setOnClickListener { currentLoader.toggleWholePage() }
 
-    val buttons = LinearLayout(context)
     listOf(wholePageButton, button).forEach { view ->
-      buttons.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+      pageButtons.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
     }
-    captchaViews += buttons
-    container.addView(buttons, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    listOf(pageButtons, openPageButton).forEach { view ->
+      captchaViews += view
+      container.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
 
-    return loader.awaitPosted().also { removeCaptchaViews() }
+    showStatus(pageMessage)
+    switchTo(isPage = page.onlyOnPage)
+
+    return currentLoader.awaitPosted().also { removeCaptchaViews() }
   }
 
   private fun confirmFiles(names: List<String>, onResult: (Boolean) -> Unit) {
@@ -231,8 +298,14 @@ class FlowCaptchaLayout(
     filesDialog = dialog
   }
 
-  private fun createWebView(resultDeferred: CompletableDeferred<String>, heightDp: Float): WebView {
-    removeCaptchaViews()
+  private fun createWebView(
+    resultDeferred: CompletableDeferred<String>,
+    heightDp: Float,
+    parent: ViewGroup = container
+  ): WebView {
+    if (parent === container) {
+      removeCaptchaViews()
+    }
 
     val webView = WebView(context)
     captchaViews += webView
@@ -248,16 +321,17 @@ class FlowCaptchaLayout(
 
     // The challenge is shown on top of the page, so there must be enough space for it
     val maxHeight = (resources.displayMetrics.heightPixels * MAX_SCREEN_HEIGHT_PART).toInt()
-    container.addView(webView, ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp).coerceAtMost(maxHeight))
+    parent.addView(webView, ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp).coerceAtMost(maxHeight))
 
     return webView
   }
 
   private fun removeCaptchaViews() {
     filesDialog?.dismiss()
+    statusView.visibility = VISIBLE
 
     captchaViews.forEach { view ->
-      container.removeView(view)
+      (view.parent as? ViewGroup)?.removeView(view)
 
       if (view is WebView) {
         view.removeJavascriptInterface(CaptchaPages.JS_INTERFACE_NAME)
