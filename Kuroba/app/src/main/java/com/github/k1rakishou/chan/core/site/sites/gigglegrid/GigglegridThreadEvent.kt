@@ -45,6 +45,8 @@ sealed interface GigglegridThreadEvent {
     private const val MAX_POLL_OPTIONS = 25
 
     fun parse(json: JsonObject): GigglegridThreadEvent? {
+      val changedPostNo = json.long("post_no").takeIf { postNo -> postNo > 0L }
+
       return when (json.string("type")) {
         "post_created",
         "post_updated" -> {
@@ -54,17 +56,21 @@ sealed interface GigglegridThreadEvent {
         }
         "post_deleted",
         "thread_updated" -> PostsChanged(postNo = null, extras = null)
-        "poll_updated" -> parsePoll(json)
-        "vc_updated" -> GigglegridVoiceChat.parse(json.obj("vc"))?.let { VoiceChatUpdated(json.long("post_no"), it) }
-        "game_updated" -> GigglegridGame.parse(json.obj("game"))?.let { GameUpdated(json.long("post_no"), it) }
+        "poll_updated" -> changedPostNo?.let { postNo -> parsePoll(postNo, json) }
+        "vc_updated" -> changedPostNo?.let { postNo ->
+          GigglegridVoiceChat.parse(json.obj("vc"))?.let { voiceChat -> VoiceChatUpdated(postNo, voiceChat) }
+        }
+        "game_updated" -> changedPostNo?.let { postNo ->
+          GigglegridGame.parse(json.obj("game"))?.let { game -> GameUpdated(postNo, game) }
+        }
         "player_updated" -> GigglegridPlayer.parse(json.obj("player"))?.let { PlayerUpdated(it) }
         else -> null
       }
     }
 
-    private fun parsePoll(json: JsonObject): PollUpdated {
+    private fun parsePoll(postNo: Long, json: JsonObject): PollUpdated {
       return PollUpdated(
-        postNo = json.long("post_no"),
+        postNo = postNo,
         counts = json.get("counts")?.takeIf { element -> element.isJsonArray }?.asJsonArray
           ?.take(MAX_POLL_OPTIONS)
           ?.map { count -> count.takeIf { it.isJsonPrimitive }?.asString?.toLongOrNull()?.coerceAtLeast(0) ?: 0L },

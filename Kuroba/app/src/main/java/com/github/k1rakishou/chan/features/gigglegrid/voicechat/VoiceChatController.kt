@@ -149,6 +149,7 @@ class VoiceChatController(
       }
       VoiceChatConnection.Event.ForcedToListen -> {
         microphoneOn = false
+        isTalkHeld = false
         updateCapture()
         message = getString(R.string.gigglegrid_vc_forced_to_listen)
       }
@@ -199,6 +200,7 @@ class VoiceChatController(
 
   private fun turnMicrophoneOff() {
     microphoneOn = false
+    isTalkHeld = false
     updateCapture()
     connection?.setMuted(true)
     connection?.setListenOnly(true)
@@ -228,7 +230,11 @@ class VoiceChatController(
     }
 
     mutedByServer = muted
-    updateCapture()
+
+    if (muted && microphoneOn) {
+      // Only the user decides when the microphone is on again
+      turnMicrophoneOff()
+    }
   }
 
   private fun updateCapture() {
@@ -354,9 +360,13 @@ class VoiceChatController(
               isTalkHeld = true
               updateCapture()
 
-              waitForUpOrCancellation()
-              isTalkHeld = false
-              updateCapture()
+              try {
+                waitForUpOrCancellation()
+              } finally {
+                // Also when the button disappears while it's held
+                isTalkHeld = false
+                updateCapture()
+              }
             }
           }
           .padding(20.dp),

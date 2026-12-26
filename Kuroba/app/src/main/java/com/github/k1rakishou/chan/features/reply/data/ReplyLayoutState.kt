@@ -193,6 +193,9 @@ class ReplyLayoutState(
   var vichanPostDraft by mutableStateOf<MutableStateFlow<VichanPostDraft>?>(null)
     private set
 
+  val hasSiteSpecificButtons: Boolean
+    get() = gigglegridReplyState != null || vichanPostDraft != null
+
   val isCatalogMode: Boolean
     get() = threadControllerType == ThreadControllerType.Catalog
 

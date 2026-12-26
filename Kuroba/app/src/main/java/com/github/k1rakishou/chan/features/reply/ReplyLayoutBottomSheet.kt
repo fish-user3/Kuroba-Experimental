@@ -52,6 +52,8 @@ import kotlinx.coroutines.flow.combine
 import kotlin.math.roundToInt
 
 
+private val SITE_SPECIFIC_BUTTONS_HEIGHT = 90.dp
+
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
 fun ReplyLayoutBottomSheet(
@@ -80,8 +82,6 @@ fun ReplyLayoutBottomSheet(
   } else {
     270.dp
   }
-  val defaultOpenedHeightPx = with(density) { defaultOpenedHeightDp.roundToPx() }
-
   BoxWithConstraints(
     modifier = modifier,
     contentAlignment = Alignment.BottomCenter
@@ -89,6 +89,18 @@ fun ReplyLayoutBottomSheet(
     val bottomInsetPx = with(density) { windowInsets.bottom.roundToPx() }
     val minPositionY = with(density) { (toolbarHeight + windowInsets.top).roundToPx() }
     val maxPositionY = constraints.maxHeight
+    val defaultOpenedHeightPx = with(density) {
+      val defaultHeightPx = defaultOpenedHeightDp.roundToPx()
+      if (!replyLayoutState.hasSiteSpecificButtons) {
+        return@with defaultHeightPx
+      }
+
+      // The more there are buttons the more place they need, but it may be a small screen
+      val availableHeightPx = maxPositionY - minPositionY - bottomInsetPx
+      return@with (defaultHeightPx + SITE_SPECIFIC_BUTTONS_HEIGHT.roundToPx())
+        .coerceAtMost(availableHeightPx)
+        .coerceAtLeast(defaultHeightPx)
+    }
 
     val anchors = remember(minPositionY, maxPositionY, bottomInsetPx, defaultOpenedHeightPx) {
       mapOf(

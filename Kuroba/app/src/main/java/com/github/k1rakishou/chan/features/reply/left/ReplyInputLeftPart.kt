@@ -54,6 +54,19 @@ internal fun ReplyInputLeftPart(
       .collect()
   }
 
+  val attachments: @Composable () -> Unit = {
+    ReplyAttachments(
+      replyLayoutEnabled = replyLayoutEnabled,
+      replyLayoutState = replyLayoutState,
+      replyLayoutViewModel = replyLayoutViewModel,
+      onAttachedMediaClicked = onAttachedMediaClicked,
+      onAttachedMediaLongClicked = onAttachedMediaLongClicked,
+      onRemoveAttachedMediaClicked = onRemoveAttachedMediaClicked,
+      onAttachableSelectionChanged = onAttachableSelectionChanged,
+      onAttachableStatusIconButtonClicked = onAttachableStatusIconButtonClicked
+    )
+  }
+
   Column(
     modifier = Modifier
       .padding(horizontal = 8.dp)
@@ -103,13 +116,6 @@ internal fun ReplyInputLeftPart(
 
     Spacer(modifier = Modifier.height(4.dp))
 
-    ReplyFormattingButtons(
-      replyLayoutEnabled = replyLayoutEnabled,
-      replyLayoutState = replyLayoutState
-    )
-
-    Spacer(modifier = Modifier.height(4.dp))
-
     replyLayoutState.gigglegridReplyState?.let { gigglegridReplyState ->
       GigglegridReplyButtons(
         replyLayoutEnabled = replyLayoutEnabled,
@@ -128,15 +134,20 @@ internal fun ReplyInputLeftPart(
       )
     }
 
-    ReplyAttachments(
+    // Those that have been made with the buttons above must be visible right away
+    if (replyLayoutState.hasSiteSpecificButtons) {
+      attachments()
+    }
+
+    ReplyFormattingButtons(
       replyLayoutEnabled = replyLayoutEnabled,
-      replyLayoutState = replyLayoutState,
-      replyLayoutViewModel = replyLayoutViewModel,
-      onAttachedMediaClicked = onAttachedMediaClicked,
-      onAttachedMediaLongClicked = onAttachedMediaLongClicked,
-      onRemoveAttachedMediaClicked = onRemoveAttachedMediaClicked,
-      onAttachableSelectionChanged = onAttachableSelectionChanged,
-      onAttachableStatusIconButtonClicked = onAttachableStatusIconButtonClicked
+      replyLayoutState = replyLayoutState
     )
+
+    Spacer(modifier = Modifier.height(4.dp))
+
+    if (!replyLayoutState.hasSiteSpecificButtons) {
+      attachments()
+    }
   }
 }

@@ -5,6 +5,7 @@ import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridThreadEve
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.PostDescriptor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -31,7 +32,14 @@ class GigglegridLiveUpdates(
       val features = threadDescriptor?.let { callback.features(it) }
         ?: return@collectLatest
 
-      watch(threadDescriptor, features)
+      try {
+        watch(threadDescriptor, features)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        // The thread still can be refreshed without them
+        Logger.error(TAG, error) { "Live updates of $threadDescriptor have failed" }
+      }
     }
   }
 

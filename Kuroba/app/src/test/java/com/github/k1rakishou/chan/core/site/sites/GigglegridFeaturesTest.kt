@@ -601,4 +601,16 @@ class GigglegridFeaturesTest {
       "total_votes":4,"total_voters":4,"multiple_choice":false,"results_visibility":"public","results_visible":true,"min_posts":0,
       "expires_at":"2026-12-26T06:22:24.083Z","is_closed":false,"viewer_choices":null,"is_creator":false}"""
   }
+
+  @Test
+  fun `events without a post number are ignored`() {
+    listOf(
+      """{"type":"poll_updated"}""",
+      """{"type":"poll_updated","post_no":-5}""",
+      """{"type":"vc_updated","vc":{"title":"a","status":"live"}}""",
+      """{"type":"game_updated","post_no":0,"game":{"title":"a"}}"""
+    ).forEach { event ->
+      assertNull(GigglegridThreadEvent.parse(requireNotNull(GigglegridPostingClient.parseJsonObject(event))))
+    }
+  }
 }

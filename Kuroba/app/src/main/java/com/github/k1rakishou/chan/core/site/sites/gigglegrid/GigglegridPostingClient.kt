@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -196,7 +197,7 @@ class GigglegridPostingClient(
     })
 
     awaitClose { call.cancel() }
-  }
+  }.buffer(EVENT_STREAM_BUFFER_SIZE)
 
   suspend fun openWebSocket(url: HttpUrl, listener: WebSocketListener): WebSocket {
     require(url.host == baseUrl.host && url.port == baseUrl.port) { "Not the site: ${url.host}" }
@@ -209,6 +210,11 @@ class GigglegridPostingClient(
 
     val client = okHttpClient().withoutRedirects().newBuilder()
       .pingInterval(WEB_SOCKET_PING_INTERVAL_SEC, TimeUnit.SECONDS)
+      // There is no limit for the size of an uncompressed message in okhttp
+      .addInterceptor { chain ->
+        val request = chain.request().newBuilder().removeHeader(WEB_SOCKET_EXTENSIONS_HEADER).build()
+        chain.proceed(request).newBuilder().removeHeader(WEB_SOCKET_EXTENSIONS_HEADER).build()
+      }
       .build()
     return client.newWebSocket(requestBuilder.build(), listener)
   }
@@ -309,7 +315,7 @@ class GigglegridPostingClient(
           val error = json?.let { ApiError.fromJson(it) }
           throw ApiException(
             code = error?.code,
-            message = error?.message?.take(MAX_ERROR_LENGTH) ?: "Bad response from the site (${response.code})"
+            message = error?.message ?: "Bad response from the site (${response.code})"
           )
         }
 
@@ -342,7 +348,7 @@ class GigglegridPostingClient(
           ?.asJsonObject
           ?: return null
 
-        return ApiError(error.string("code"), error.string("message"))
+        return ApiError(error.string("code"), error.string("message")?.singleLine(MAX_ERROR_LENGTH))
       }
     }
   }
@@ -350,7 +356,9 @@ class GigglegridPostingClient(
   companion object {
     private const val EVENT_STREAM_TYPE = "text/event-stream"
     private const val EVENT_STREAM_TIMEOUT_SEC = 90L
+    private const val EVENT_STREAM_BUFFER_SIZE = 8
     private const val WEB_SOCKET_PING_INTERVAL_SEC = 20L
+    private const val WEB_SOCKET_EXTENSIONS_HEADER = "Sec-WebSocket-Extensions"
     private const val MAX_EVENT_LENGTH = 1024L * 1024
     private const val MAX_COOKIES_LENGTH = 8192
     private const val MAX_API_RESPONSE_SIZE = 4L * 1024 * 1024

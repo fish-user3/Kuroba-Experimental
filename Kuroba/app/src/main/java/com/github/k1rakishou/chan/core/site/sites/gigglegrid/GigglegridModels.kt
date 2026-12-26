@@ -191,7 +191,7 @@ data class GigglegridGif(val slug: String, val title: String, val previewUrl: Ht
         val searchTerm = category.string("search_term")?.take(MAX_TEXT_LENGTH)?.takeIf { it.isNotBlank() }
           ?: return@mapNotNull null
 
-        return@mapNotNull Category(category.string("name")?.take(MAX_TEXT_LENGTH) ?: searchTerm, searchTerm)
+        return@mapNotNull Category(category.string("name")?.singleLine(MAX_TEXT_LENGTH) ?: searchTerm, searchTerm)
       }
     }
 
@@ -538,7 +538,10 @@ internal fun parseTime(time: String): Long? {
   }
 }
 
-private val WHITESPACES_REGEX = Regex("[\\s\\p{Cntrl}\\u061C\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]+")
+private val WHITESPACES_REGEX = Regex(
+  "[\\s\\p{Cntrl}\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180E\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2069" +
+    "\\u3164\\uFEFF\\uFFA0\\x{E0000}-\\x{E007F}]+"
+)
 
 internal fun String.singleLine(maxLength: Int): String {
   return take(maxLength).replace(WHITESPACES_REGEX, " ").trim()

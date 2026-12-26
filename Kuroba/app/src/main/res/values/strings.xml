@@ -1817,7 +1817,7 @@ Actual error: \'%1$s\'</string>
     <string name="gigglegrid_poll_ends">Ends %1$s</string>
     <string name="gigglegrid_poll_posts_required">Only people with at least %1$d posts can vote</string>
     <string name="gigglegrid_voice_chat">Voice chat</string>
-    <string name="gigglegrid_voice_chat_description">Starts a voice chat in the thread once the post is sent. Joining it is done on the page of the site.</string>
+    <string name="gigglegrid_voice_chat_description">Starts a voice chat in the thread once the post is sent. Tap its line in the thread to join.</string>
     <string name="gigglegrid_voice_chat_push_to_talk">Push to talk</string>
     <string name="gigglegrid_voice_chat_live">Voice chat: %1$s (%2$d)</string>
     <string name="gigglegrid_voice_chat_ended">Voice chat has ended: %1$s</string>

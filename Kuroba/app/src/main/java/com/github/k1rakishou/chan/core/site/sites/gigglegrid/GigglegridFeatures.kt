@@ -181,16 +181,20 @@ class GigglegridFeatures(
 
   private fun updateExtras(chanDescriptor: ChanDescriptor, postNo: Long, update: (GigglegridPostExtras) -> GigglegridPostExtras) {
     extras.computeIfPresent(chanDescriptor) { _, cached ->
+      if (postNo !in cached.posts && cached.posts.size >= MAX_POSTS_WITH_EXTRAS) {
+        return@computeIfPresent cached
+      }
+
       cached.copy(posts = cached.posts + (postNo to update(cached.posts[postNo] ?: GigglegridPostExtras())))
     }
   }
 
   suspend fun boardFeatures(boardCode: String): GigglegridBoardFeatures? {
     val boards = cached("boards") {
-      val siteConfig = client().api("GET", listOf("site-config"))
+      val siteConfig = client().api("GET", listOf("site-config"), withCookies = false)
 
       return@cached GigglegridBoardFeatures.parseBoards(
-        json = client().api("GET", listOf("boards")),
+        json = client().api("GET", listOf("boards"), withCookies = false),
         gifPickerEnabled = siteConfig.boolean("gif_picker_enabled"),
         liveUpdates = siteConfig.boolean("live_updates_enabled")
       )
@@ -534,6 +538,7 @@ class GigglegridFeatures(
 
   companion object {
     private const val TAG = "GigglegridFeatures"
+    private const val MAX_POSTS_WITH_EXTRAS = 5000
     private const val GIFS_PER_PAGE = 24
     private const val MAX_QUERY_LENGTH = 100
     private const val MAX_REPORT_REASON_LENGTH = 500

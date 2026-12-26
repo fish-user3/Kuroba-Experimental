@@ -79,7 +79,8 @@ fun ReplyLayoutContainer(
         .weight(1f)
         .fillMaxHeight()
         .verticalScroll(
-          enabled = replyLayoutVisibility == ReplyLayoutVisibility.Expanded,
+          // Not everything fits into a reply layout that isn't expanded
+          enabled = replyLayoutVisibility != ReplyLayoutVisibility.Collapsed,
           state = scrollState
         )
         .scrollbar(
