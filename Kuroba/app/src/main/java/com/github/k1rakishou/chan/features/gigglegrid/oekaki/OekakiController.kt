@@ -48,9 +48,11 @@ import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import kotlin.math.roundToInt
 
 class OekakiController(
@@ -70,14 +72,33 @@ class OekakiController(
   private var roundBrush by mutableStateOf(true)
   private var halftone by mutableStateOf(false)
   private var tone by mutableStateOf(6)
+  private var stabilizerStrength by mutableStateOf(3)
   private var fps by mutableStateOf(10)
   private var showPreviousFrame by mutableStateOf(true)
   private var isPlaying by mutableStateOf(false)
   private var isSaving by mutableStateOf(false)
   private var playJob: Job? = null
+  private var isDrawing = false
+  private var boilPhase = 0
+  private var stabilizer = OekakiLineStabilizer(strength = 1, startX = 0f, startY = 0f)
 
   override val title: String = getString(R.string.gigglegrid_oekaki)
   override val closableByClickingOutside = mutableStateOf(false)
+
+  override fun onCreate() {
+    super.onCreate()
+
+    controllerScope.launch {
+      while (true) {
+        delay(OekakiLineBoil.PHASE_DURATION_MS)
+        boilPhase = (boilPhase + 1) % OekakiLineBoil.PHASES_COUNT
+
+        if (!isPlaying && !isSaving && drawing.hasLineBoilInFrame(drawing.currentFrame)) {
+          redraw()
+        }
+      }
+    }
+  }
 
   override fun onBack(): Boolean {
     onCloseClicked()
@@ -120,7 +141,8 @@ class OekakiController(
   }
 
   private fun redraw(frame: Int = drawing.currentFrame) {
-    bitmap.setPixels(drawing.compose(frame), 0, drawing.width, 0, 0, drawing.width, drawing.height)
+    val unmovedLayer = if (isDrawing) drawing.currentLayer else null
+    bitmap.setPixels(drawing.compose(frame, boilPhase, unmovedLayer), 0, drawing.width, 0, 0, drawing.width, drawing.height)
 
     previousFrameBitmap = if (showPreviousFrame && !isPlaying && frame > 0) {
       createBitmap(drawing).also { previous ->
@@ -175,29 +197,57 @@ class OekakiController(
       return
     }
 
+    isDrawing = true
+    stabilizer = OekakiLineStabilizer(stabilizerStrength, point.x, point.y)
     edit { beginChange() }
     if (tool != Tool.Move) {
-      onStrokeMove(point, point, point)
+      drawLine(point.x, point.y)
     }
   }
 
-  private fun onStrokeMove(start: Offset, previous: Offset, current: Offset) {
+  private fun onStrokeMove(start: Offset, current: Offset) {
     when (tool) {
       Tool.Fill -> return
       Tool.Move -> edit { moveLayer((current.x - start.x).roundToInt(), (current.y - start.y).roundToInt()) }
       Tool.Pencil,
       Tool.Brush,
       Tool.Eraser -> {
-        val brush = OekakiDrawing.Brush(
-          color = if (tool == Tool.Eraser) 0 else color,
-          size = if (tool == Tool.Pencil) 1 else size,
-          round = roundBrush,
-          tone = if (tool == Tool.Brush) currentTone() else OekakiDrawing.SOLID_TONE
-        )
-
-        edit { drawLine(previous.x.toInt(), previous.y.toInt(), current.x.toInt(), current.y.toInt(), brush) }
+        val fromX = stabilizer.x
+        val fromY = stabilizer.y
+        stabilizer.moveTo(current.x, current.y)
+        drawLine(fromX, fromY)
       }
     }
+  }
+
+  private fun onStrokeEnd() {
+    if (!isDrawing) {
+      return
+    }
+
+    if (tool != Tool.Move && tool != Tool.Fill) {
+      var fromX = stabilizer.x
+      var fromY = stabilizer.y
+      stabilizer.finish {
+        drawLine(fromX, fromY)
+        fromX = stabilizer.x
+        fromY = stabilizer.y
+      }
+    }
+
+    isDrawing = false
+    redraw()
+  }
+
+  private fun drawLine(fromX: Float, fromY: Float) {
+    val brush = OekakiDrawing.Brush(
+      color = if (tool == Tool.Eraser) 0 else color,
+      size = if (tool == Tool.Pencil) 1 else size,
+      round = roundBrush,
+      tone = if (tool == Tool.Brush) currentTone() else OekakiDrawing.SOLID_TONE
+    )
+
+    edit { drawLine(fromX.toInt(), fromY.toInt(), stabilizer.x.toInt(), stabilizer.y.toInt(), brush) }
   }
 
   private fun currentTone(): Int = if (halftone) tone else OekakiDrawing.SOLID_TONE
@@ -220,18 +270,13 @@ class OekakiController(
       showError(error)
     }) {
       val file = withContext(Dispatchers.Default) {
-        val animated = drawing.framesCount > 1
-        val file = GigglegridFiles.newDrawingFile(context.applicationContext, animated)
+        val file = GigglegridFiles.newDrawingFile(context.applicationContext, drawing.isAnimated)
 
-        if (animated) {
-          val frames = (0 until drawing.framesCount).map { frame -> drawing.compose(frame) }
-          file.writeBytes(GifEncoder.encode(drawing.width, drawing.height, frames, (100f / fps).roundToInt().coerceAtLeast(2)))
-        } else {
-          val result = createBitmap(drawing)
-          result.setPixels(drawing.compose(), 0, drawing.width, 0, 0, drawing.width, drawing.height)
-          val saved = file.outputStream().use { stream -> result.compress(Bitmap.CompressFormat.PNG, 100, stream) }
-          if (!saved) {
-            throw IOException("Failed to save the drawing")
+        file.outputStream().buffered().use { stream ->
+          if (drawing.isAnimated) {
+            GifEncoder.encode(drawing.width, drawing.height, createGifFrames(drawing, fps), stream, EXPORT_SCALE)
+          } else {
+            saveImage(stream)
           }
         }
 
@@ -240,6 +285,16 @@ class OekakiController(
 
       onDrawn(file)
       pop()
+    }
+  }
+
+  private fun saveImage(stream: OutputStream) {
+    val result = createBitmap(drawing)
+    result.setPixels(drawing.compose(), 0, drawing.width, 0, 0, drawing.width, drawing.height)
+
+    val scaled = Bitmap.createScaledBitmap(result, drawing.width * EXPORT_SCALE, drawing.height * EXPORT_SCALE, false)
+    if (!scaled.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+      throw IOException("Failed to save the drawing")
     }
   }
 
@@ -302,6 +357,7 @@ class OekakiController(
             while (true) {
               val change = awaitPointerEvent().changes.firstOrNull { change -> change.id == down.id }
               if (change == null || !change.pressed) {
+                onStrokeEnd()
                 break
               }
 
@@ -310,7 +366,7 @@ class OekakiController(
               positions.forEach { position ->
                 val current = toPixels(position)
                 if (current != previous) {
-                  onStrokeMove(start, previous, current)
+                  onStrokeMove(start, current)
                   previous = current
                 }
               }
@@ -338,6 +394,15 @@ class OekakiController(
 
     if (tool == Tool.Brush || tool == Tool.Eraser) {
       BuildSlider(getString(R.string.gigglegrid_oekaki_size, size), size, 1..OekakiDrawing.MAX_BRUSH_SIZE) { size = it }
+    }
+
+    if (tool != Tool.Fill && tool != Tool.Move) {
+      BuildSlider(
+        text = getString(R.string.gigglegrid_oekaki_stabilizer, stabilizerStrength),
+        value = stabilizerStrength,
+        range = 1..OekakiLineStabilizer.MAX_STRENGTH,
+        onValueChange = { stabilizerStrength = it }
+      )
     }
 
     BuildChips {
@@ -418,6 +483,18 @@ class OekakiController(
         ),
         onClick = { edit { toggleLayer(currentLayer) } }
       )
+      GigglegridChip(
+        text = getString(R.string.gigglegrid_oekaki_line_boil),
+        selected = drawing.hasLineBoil(drawing.currentLayer),
+        onClick = { edit { toggleLineBoil(currentLayer) } }
+      )
+    }
+
+    val opacity = drawing.layerOpacity(drawing.currentLayer)
+    BuildSlider(getString(R.string.gigglegrid_oekaki_opacity, opacity), opacity, 0..OekakiDrawing.MAX_OPACITY) { newOpacity ->
+      if (newOpacity != drawing.layerOpacity(drawing.currentLayer)) {
+        edit { setLayerOpacity(currentLayer, newOpacity) }
+      }
     }
   }
 
@@ -499,12 +576,29 @@ class OekakiController(
   }
 
   companion object {
+    // The site makes the drawings bigger too
+    private const val EXPORT_SCALE = 2
+    private const val STILL_IMAGE_DELAY = 22
     private val CANVAS_SIZES = listOf(IntSize(320, 200), IntSize(320, 240), IntSize(240, 240))
 
     private val PALETTE = listOf(
       0xFF000000, 0xFF555555, 0xFFAAAAAA, 0xFFFFFFFF, 0xFF7F1D1D, 0xFFDC2626, 0xFFF97316, 0xFFFACC15, 0xFF854D0E,
       0xFFFCD9BD, 0xFF166534, 0xFF22C55E, 0xFF0E7490, 0xFF38BDF8, 0xFF1D4ED8, 0xFF7C3AED, 0xFFDB2777, 0xFFF9A8D4
     ).map { color -> color.toInt() }
+
+    internal fun createGifFrames(drawing: OekakiDrawing, fps: Int): List<GifEncoder.Frame> {
+      return (0 until drawing.framesCount).flatMap { frame ->
+        if (!drawing.hasLineBoilInFrame(frame)) {
+          return@flatMap listOf(GifEncoder.Frame(delayOf(fps)) { drawing.compose(frame) })
+        }
+
+        val delay = if (drawing.framesCount == 1) STILL_IMAGE_DELAY else delayOf(fps * OekakiLineBoil.PHASES_COUNT)
+        return@flatMap List(OekakiLineBoil.PHASES_COUNT) { phase -> GifEncoder.Frame(delay) { drawing.compose(frame, phase) } }
+      }
+    }
+
+    // Browsers show faster frames much slower
+    private fun delayOf(fps: Int): Int = (100f / fps).roundToInt().coerceAtLeast(2)
 
     private fun createBitmap(drawing: OekakiDrawing): Bitmap {
       return Bitmap.createBitmap(drawing.width, drawing.height, Bitmap.Config.ARGB_8888)

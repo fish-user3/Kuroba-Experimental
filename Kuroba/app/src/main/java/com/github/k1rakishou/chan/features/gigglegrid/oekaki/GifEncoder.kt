@@ -1,42 +1,38 @@
 package com.github.k1rakishou.chan.features.gigglegrid.oekaki
 
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 
 /**
- * Makes an endlessly looped animation out of ARGB frames of the same size.
+ * Makes an endlessly looped animation out of ARGB frames of the same size. The frames are only created when they are
+ * needed (twice each) because all of them may not fit into the memory.
  * */
 object GifEncoder {
-  private const val MAX_COLORS = 256
+  internal const val MAX_COLORS = 256
   private const val MAX_BLOCK_SIZE = 255
   private const val MAX_CODE_SIZE = 12
   private const val LZW_MIN_CODE_SIZE = 8
 
-  fun encode(width: Int, height: Int, frames: List<IntArray>, delayCentiseconds: Int): ByteArray {
-    val colors = LinkedHashMap<Int, Int>()
+  class Frame(val delayCentiseconds: Int, val createPixels: () -> IntArray)
+
+  /**
+   * @param scale how many times the pixels are repeated in both directions
+   * */
+  fun encode(width: Int, height: Int, frames: List<Frame>, output: OutputStream, scale: Int = 1) {
     // Must be the same for every frame to not blink
-    val reduceColors = frames.any { frame ->
-      frame.any { pixel ->
-        colors.getOrPut(pixel and 0xFFFFFF) { colors.size }
-        return@any colors.size > MAX_COLORS
-      }
-    }
+    val palette = GifPalette()
+    frames.forEach { frame -> palette.addPixels(frame.createPixels()) }
+    palette.build()
 
-    if (reduceColors) {
-      colors.clear()
-      repeat(MAX_COLORS) { index -> colors[reducedColor(index)] = index }
-    }
-
-    val output = ByteArrayOutputStream()
     output.write("GIF89a".toByteArray(Charsets.US_ASCII))
-    output.writeShort(width)
-    output.writeShort(height)
+    output.writeShort(width * scale)
+    output.writeShort(height * scale)
     // Global color table of 256 colors
     output.write(0xF7)
     output.write(0)
     output.write(0)
 
-    val palette = colors.keys.toIntArray().copyOf(MAX_COLORS)
-    palette.forEach { color ->
+    palette.colors.copyOf(MAX_COLORS).forEach { color ->
       output.write(color shr 16)
       output.write(color shr 8)
       output.write(color)
@@ -48,21 +44,22 @@ object GifEncoder {
 
     frames.forEach { frame ->
       output.write(byteArrayOf(0x21, 0xF9.toByte(), 4, 0x04))
-      output.writeShort(delayCentiseconds)
+      output.writeShort(frame.delayCentiseconds)
       output.write(0)
       output.write(0)
 
       output.write(0x2C)
       output.writeShort(0)
       output.writeShort(0)
-      output.writeShort(width)
-      output.writeShort(height)
+      output.writeShort(width * scale)
+      output.writeShort(height * scale)
       output.write(0)
 
-      val indexes = ByteArray(frame.size) { index ->
-        val color = frame[index] and 0xFFFFFF
-        val paletteIndex = if (reduceColors) reducedColorIndex(color) else colors.getValue(color)
-        return@ByteArray paletteIndex.toByte()
+      val pixels = frame.createPixels()
+      val indexes = ByteArray(width * scale * height * scale) { index ->
+        val x = index % (width * scale) / scale
+        val y = index / (width * scale) / scale
+        return@ByteArray palette.indexOf(pixels[y * width + x]).toByte()
       }
 
       output.write(LZW_MIN_CODE_SIZE)
@@ -76,22 +73,6 @@ object GifEncoder {
     }
 
     output.write(0x3B)
-    return output.toByteArray()
-  }
-
-  // 3 bits for red and green, 2 bits for blue
-  private fun reducedColorIndex(color: Int): Int {
-    val red = ((color shr 16 and 0xFF) * 7 + 127) / 255
-    val green = ((color shr 8 and 0xFF) * 7 + 127) / 255
-    val blue = ((color and 0xFF) * 3 + 127) / 255
-    return (red shl 5) or (green shl 2) or blue
-  }
-
-  private fun reducedColor(index: Int): Int {
-    val red = (index shr 5) * 255 / 7
-    val green = (index shr 2 and 7) * 255 / 7
-    val blue = (index and 3) * 255 / 3
-    return (red shl 16) or (green shl 8) or blue
   }
 
   private fun compress(pixels: ByteArray): ByteArray {
@@ -159,7 +140,7 @@ object GifEncoder {
     return output.toByteArray()
   }
 
-  private fun ByteArrayOutputStream.writeShort(value: Int) {
+  private fun OutputStream.writeShort(value: Int) {
     write(value and 0xFF)
     write(value shr 8 and 0xFF)
   }

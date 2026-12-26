@@ -1836,6 +1836,9 @@ Actual error: \'%1$s\'</string>
     <string name="gigglegrid_oekaki_round_brush">Round</string>
     <string name="gigglegrid_oekaki_halftone">Halftone</string>
     <string name="gigglegrid_oekaki_tone">Tone: %1$d</string>
+    <string name="gigglegrid_oekaki_stabilizer">Line stabilizer: %1$d</string>
+    <string name="gigglegrid_oekaki_opacity">Opacity: %1$d%%</string>
+    <string name="gigglegrid_oekaki_line_boil">Moving lines</string>
     <string name="gigglegrid_oekaki_background">Background</string>
     <string name="gigglegrid_oekaki_layer">Layer %1$d</string>
     <string name="gigglegrid_oekaki_hide_layer">Hide layer</string>

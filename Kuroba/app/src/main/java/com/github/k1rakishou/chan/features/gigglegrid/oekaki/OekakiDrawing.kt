@@ -11,7 +11,8 @@ class OekakiDrawing(val width: Int, val height: Int) {
   private val frames = mutableListOf(Frame())
   private val undoHistory = ArrayDeque<Snapshot>()
   private val redoHistory = ArrayDeque<Snapshot>()
-  private val visibleLayers = BooleanArray(LAYERS_COUNT) { true }
+  // Moving the slider is one change
+  private var lastOpacityLayer: Int? = null
 
   var currentFrame: Int = 0
     private set
@@ -24,27 +25,57 @@ class OekakiDrawing(val width: Int, val height: Int) {
   val canRedo: Boolean
     get() = redoHistory.isNotEmpty()
   val isEmpty: Boolean
-    get() = frames.size == 1 && frames.first().layers.all { layer -> layer == null || layer.all { pixel -> pixel == 0 } }
+    get() = frames.size == 1 && frames.first().layers.all { layer -> layer.isEmpty }
 
-  fun isLayerVisible(layer: Int): Boolean = visibleLayers[layer]
+  /**
+   * An image is not enough to show the lines moving
+   * */
+  val isAnimated: Boolean
+    get() = frames.size > 1 || frames.first().hasLineBoil
 
-  fun toggleLayer(layer: Int) {
-    visibleLayers[layer] = !visibleLayers[layer]
+  fun isLayerVisible(layer: Int): Boolean = frames[currentFrame].layers[layer].visible
+
+  fun layerOpacity(layer: Int): Int = frames[currentFrame].layers[layer].opacity
+
+  fun hasLineBoil(layer: Int): Boolean = frames[currentFrame].layers[layer].lineBoil
+
+  fun hasLineBoilInFrame(frame: Int): Boolean = frames[frame].hasLineBoil
+
+  fun toggleLayer(layer: Int) = changeLayer(layer) { copy(visible = !visible) }
+
+  fun toggleLineBoil(layer: Int) = changeLayer(layer) { copy(lineBoil = !lineBoil) }
+
+  fun setLayerOpacity(layer: Int, opacity: Int) {
+    if (lastOpacityLayer != layer) {
+      saveSnapshot()
+      lastOpacityLayer = layer
+    }
+
+    val layers = frames[currentFrame].layers
+    layers[layer] = layers[layer].copy(opacity = opacity.coerceIn(0, MAX_OPACITY))
+  }
+
+  private fun changeLayer(layer: Int, change: Layer.() -> Layer) {
+    saveSnapshot()
+    val layers = frames[currentFrame].layers
+    layers[layer] = layers[layer].change()
   }
 
   /**
-   * Must be called before every change that can be undone.
+   * Must be called before every change of the pixels that can be undone.
    * */
   fun beginChange() {
+    // The snapshot has the old one
+    changeLayer(currentLayer) { copy(pixels = pixels?.copyOf() ?: IntArray(width * height)) }
+  }
+
+  private fun saveSnapshot() {
     undoHistory.addLast(createSnapshot())
     if (undoHistory.size > MAX_HISTORY) {
       undoHistory.removeFirst()
     }
     redoHistory.clear()
-
-    val layers = frames[currentFrame].layers
-    // The snapshot has the old one
-    layers[currentLayer] = layers[currentLayer]?.copyOf() ?: IntArray(width * height)
+    lastOpacityLayer = null
   }
 
   fun undo() = restoreSnapshot(from = undoHistory, to = redoHistory)
@@ -52,7 +83,7 @@ class OekakiDrawing(val width: Int, val height: Int) {
   fun redo() = restoreSnapshot(from = redoHistory, to = undoHistory)
 
   fun drawLine(fromX: Int, fromY: Int, toX: Int, toY: Int, brush: Brush) {
-    val pixels = frames[currentFrame].layers[currentLayer]
+    val pixels = frames[currentFrame].layers[currentLayer].pixels
       ?: return
 
     val distance = max(abs(toX - fromX), abs(toY - fromY))
@@ -94,7 +125,7 @@ class OekakiDrawing(val width: Int, val height: Int) {
       return
     }
 
-    val pixels = frames[currentFrame].layers[currentLayer]
+    val pixels = frames[currentFrame].layers[currentLayer].pixels
       ?: return
     val picture = compose()
     val oldColor = picture[startY * width + startX]
@@ -137,7 +168,7 @@ class OekakiDrawing(val width: Int, val height: Int) {
    * Moves the current layer relative to where it was when the current change began.
    * */
   fun moveLayer(offsetX: Int, offsetY: Int) {
-    val original = undoHistory.lastOrNull()?.layers?.get(currentLayer)
+    val original = undoHistory.lastOrNull()?.layers?.get(currentLayer)?.pixels
       ?: return
     val moved = IntArray(width * height)
 
@@ -155,12 +186,14 @@ class OekakiDrawing(val width: Int, val height: Int) {
       }
     }
 
-    frames[currentFrame].layers[currentLayer] = moved
+    val layers = frames[currentFrame].layers
+    layers[currentLayer] = layers[currentLayer].copy(pixels = moved)
   }
 
   fun clear() {
-    beginChange()
-    frames[currentFrame].layers.fill(null)
+    saveSnapshot()
+    val layers = frames[currentFrame].layers
+    layers.indices.forEach { index -> layers[index] = layers[index].copy(pixels = null) }
   }
 
   fun selectFrame(index: Int) {
@@ -179,7 +212,7 @@ class OekakiDrawing(val width: Int, val height: Int) {
 
     val frame = Frame()
     if (copyCurrent) {
-      frames[currentFrame].layers.forEachIndexed { index, layer -> frame.layers[index] = layer?.copyOf() }
+      frames[currentFrame].layers.copyInto(frame.layers)
     }
 
     frames.add(currentFrame + 1, frame)
@@ -197,24 +230,48 @@ class OekakiDrawing(val width: Int, val height: Int) {
   }
 
   /**
+   * @param boilPhase which one of the [OekakiLineBoil.PHASES_COUNT] variants of the moving lines to use, null to not move them
+   * @param unmovedLayer this layer is being drawn on, so its lines must stay where they are
+   *
    * @return ARGB pixels without transparency
    * */
-  fun compose(frameIndex: Int = currentFrame): IntArray {
+  fun compose(frameIndex: Int = currentFrame, boilPhase: Int? = null, unmovedLayer: Int? = null): IntArray {
     val picture = IntArray(width * height) { WHITE }
 
     frames[frameIndex].layers.forEachIndexed { index, layer ->
-      if (layer == null || !visibleLayers[index]) {
+      if (layer.pixels == null || !layer.visible) {
         return@forEachIndexed
       }
 
+      val pixels = if (layer.lineBoil && boilPhase != null && index != unmovedLayer) {
+        OekakiLineBoil.apply(layer.pixels, width, height, boilPhase)
+      } else {
+        layer.pixels
+      }
+
       for (pixelIndex in picture.indices) {
-        if (layer[pixelIndex] != 0) {
-          picture[pixelIndex] = layer[pixelIndex]
+        val pixel = pixels[pixelIndex]
+        if (pixel != 0) {
+          picture[pixelIndex] = blend(picture[pixelIndex], pixel, layer.opacity)
         }
       }
     }
 
     return picture
+  }
+
+  private fun blend(background: Int, pixel: Int, opacity: Int): Int {
+    val alpha = (pixel ushr 24) * opacity / MAX_OPACITY
+    if (alpha == 0xFF) {
+      return pixel
+    }
+
+    fun channel(shift: Int): Int {
+      val mixed = (pixel shr shift and 0xFF) * alpha + (background shr shift and 0xFF) * (0xFF - alpha)
+      return (mixed + 127) / 0xFF shl shift
+    }
+
+    return (0xFF shl 24) or channel(16) or channel(8) or channel(0)
   }
 
   private fun isInPattern(x: Int, y: Int, tone: Int): Boolean {
@@ -229,11 +286,13 @@ class OekakiDrawing(val width: Int, val height: Int) {
 
     to.addLast(createSnapshot())
     snapshot.layers.copyInto(frames[currentFrame].layers)
+    lastOpacityLayer = null
   }
 
   private fun clearHistory() {
     undoHistory.clear()
     redoHistory.clear()
+    lastOpacityLayer = null
   }
 
   /**
@@ -241,11 +300,24 @@ class OekakiDrawing(val width: Int, val height: Int) {
    * */
   data class Brush(val color: Int, val size: Int, val round: Boolean, val tone: Int = SOLID_TONE)
 
-  private class Frame {
-    val layers = arrayOfNulls<IntArray>(LAYERS_COUNT)
+  // The pixels are only changed after beginChange() has made a new copy of them
+  private data class Layer(
+    val pixels: IntArray? = null,
+    val visible: Boolean = true,
+    val opacity: Int = MAX_OPACITY,
+    val lineBoil: Boolean = false
+  ) {
+    val isEmpty: Boolean
+      get() = pixels == null || pixels.all { pixel -> pixel == 0 }
   }
 
-  private class Snapshot(val layers: Array<IntArray?>)
+  private class Frame {
+    val layers = Array(LAYERS_COUNT) { Layer() }
+    val hasLineBoil: Boolean
+      get() = layers.any { layer -> layer.lineBoil && layer.visible && !layer.isEmpty }
+  }
+
+  private class Snapshot(val layers: Array<Layer>)
 
   companion object {
     const val LAYERS_COUNT = 3
@@ -253,6 +325,7 @@ class OekakiDrawing(val width: Int, val height: Int) {
     const val MAX_FPS = 24
     const val MAX_BRUSH_SIZE = 48
     const val SOLID_TONE = 15
+    const val MAX_OPACITY = 100
     const val WHITE = -1
     private const val MAX_HISTORY = 40
 

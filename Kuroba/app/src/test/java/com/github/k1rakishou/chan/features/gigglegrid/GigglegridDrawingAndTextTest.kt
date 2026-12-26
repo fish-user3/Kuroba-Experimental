@@ -7,7 +7,10 @@ import android.webkit.PermissionRequest
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPoll
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostExtras
 import com.github.k1rakishou.chan.features.gigglegrid.oekaki.GifEncoder
+import com.github.k1rakishou.chan.features.gigglegrid.oekaki.OekakiController
 import com.github.k1rakishou.chan.features.gigglegrid.oekaki.OekakiDrawing
+import com.github.k1rakishou.chan.features.gigglegrid.oekaki.OekakiLineBoil
+import com.github.k1rakishou.chan.features.gigglegrid.oekaki.OekakiLineStabilizer
 import com.github.k1rakishou.chan.features.gigglegrid.voice.VoiceRecorder
 import com.github.k1rakishou.chan.ui.helper.AppResources
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -20,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.random.Random
@@ -184,7 +188,7 @@ class GigglegridDrawingAndTextTest {
     val random = Random(1)
     val noise = IntArray(320 * 240) { PALETTE[random.nextInt(PALETTE.size)] }
     val flat = IntArray(320 * 240) { RED }
-    val gif = GifEncoder.encode(320, 240, listOf(noise, flat), 10)
+    val gif = encodeGif(320, 240, listOf(noise, flat))
 
     val frames = decodeGif(gif)
     assertEquals(2, frames.size)
@@ -195,9 +199,83 @@ class GigglegridDrawingAndTextTest {
   @Test
   fun `gif with too many colors`() {
     val frame = IntArray(320 * 200) { index -> index * 37 or (0xFF shl 24) }
-    val decoded = decodeGif(GifEncoder.encode(320, 200, listOf(frame), 10)).single()
+    val decoded = decodeGif(encodeGif(320, 200, listOf(frame))).single()
     assertEquals(frame.size, decoded.size)
     assertTrue(decoded.toSet().size <= 256)
+  }
+
+  @Test
+  fun `layer settings can be undone`() {
+    val drawing = OekakiDrawing(8, 8)
+    drawing.beginChange()
+    drawing.fill(0, 0, 0xFF000000.toInt(), OekakiDrawing.SOLID_TONE)
+
+    drawing.setLayerOpacity(1, 80)
+    drawing.setLayerOpacity(1, 40)
+    assertEquals(0xFF999999.toInt(), drawing.compose()[0])
+    drawing.undo()
+    assertEquals(100, drawing.layerOpacity(1))
+    drawing.redo()
+    assertEquals(40, drawing.layerOpacity(1))
+
+    drawing.toggleLineBoil(1)
+    assertTrue(drawing.isAnimated)
+    drawing.toggleLayer(1)
+    assertFalse(drawing.isAnimated)
+    drawing.undo()
+    drawing.undo()
+    assertFalse(drawing.hasLineBoil(1))
+    assertTrue(drawing.isLayerVisible(1))
+    assertFalse(drawing.isAnimated)
+  }
+
+  @Test
+  fun `moving lines`() {
+    val drawing = OekakiDrawing(320, 240)
+    drawing.beginChange()
+    for (x in 0 until 320 step 8) {
+      drawing.drawLine(x, 0, x, 239, OekakiDrawing.Brush(RED, size = 1, round = false))
+    }
+    val unmoved = drawing.compose()
+    drawing.toggleLineBoil(1)
+
+    val phases = List(OekakiLineBoil.PHASES_COUNT) { phase -> drawing.compose(boilPhase = phase).toList() }
+    assertEquals(OekakiLineBoil.PHASES_COUNT, phases.toSet().size)
+    assertFalse(unmoved.toList() in phases)
+    assertArrayEquals(unmoved, drawing.compose(boilPhase = 1, unmovedLayer = 1))
+
+    val frames = OekakiController.createGifFrames(drawing, fps = 10)
+    assertEquals(listOf(22, 22, 22), frames.map { frame -> frame.delayCentiseconds })
+    drawing.addFrame(copyCurrent = false)
+    assertEquals(listOf(3, 3, 3, 10), OekakiController.createGifFrames(drawing, fps = 10).map { frame -> frame.delayCentiseconds })
+  }
+
+  @Test
+  fun `stabilized line follows the finger`() {
+    val stabilizer = OekakiLineStabilizer(strength = 2, startX = 0f, startY = 0f)
+    stabilizer.moveTo(8f, 4f)
+    assertEquals(4f to 2f, stabilizer.x to stabilizer.y)
+
+    var parts = 0
+    stabilizer.finish { parts++ }
+    assertEquals(3, parts)
+    assertEquals(7.5f to 3.75f, stabilizer.x to stabilizer.y)
+
+    val disabled = OekakiLineStabilizer(strength = 1, startX = 0f, startY = 0f)
+    disabled.moveTo(8f, 4f)
+    assertEquals(8f to 4f, disabled.x to disabled.y)
+  }
+
+  @Test
+  fun `gif is scaled`() {
+    val gif = encodeGif(2, 1, listOf(intArrayOf(RED, BLUE)), scale = 2)
+    assertArrayEquals(intArrayOf(RED, RED, BLUE, BLUE, RED, RED, BLUE, BLUE), decodeGif(gif).single())
+  }
+
+  private fun encodeGif(width: Int, height: Int, frames: List<IntArray>, scale: Int = 1): ByteArray {
+    val output = ByteArrayOutputStream()
+    GifEncoder.encode(width, height, frames.map { frame -> GifEncoder.Frame(10) { frame } }, output, scale)
+    return output.toByteArray()
   }
 
   private fun decodeGif(gif: ByteArray): List<IntArray> {
