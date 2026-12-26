@@ -78,6 +78,7 @@ class SitePostPageTest {
       SitePostForm.parseState("""{"state":"captcha","image":"2","hint":" Type\n the name: "}""")
     )
     assertEquals("Wrong captcha", SitePostForm.parseError("""{"error":"Wrong captcha"}"""))
+    assertEquals("a b", SitePostForm.parseError("""{"error":"\u202e a\u200b\nb "}"""))
     assertNull(SitePostForm.parseError("null"))
   }
 

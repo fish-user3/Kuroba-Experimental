@@ -2590,9 +2590,9 @@ class ThreadPresenter @Inject constructor(
     threadPresenterCallback?.showThread(threadDescriptor)
   }
 
-  override fun requestNewPostLoad(postNo: Long) {
-    val chanDescriptor = currentChanDescriptor
-    if (isBound && chanDescriptor is ChanDescriptor.ThreadDescriptor) {
+  override fun requestNewPostLoad(chanDescriptor: ChanDescriptor.ThreadDescriptor, postNo: Long) {
+    // The user may have opened another thread in the meantime
+    if (isBound && currentChanDescriptor == chanDescriptor) {
       val awaiter = NewPostAwaiter(
         isPostLoaded = isNewPostLoaded(chanDescriptor, postNo),
         isThreadOpened = { currentChanDescriptor == chanDescriptor },

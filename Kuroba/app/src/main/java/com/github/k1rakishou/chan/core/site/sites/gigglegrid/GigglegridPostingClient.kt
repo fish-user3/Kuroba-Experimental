@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -51,6 +53,8 @@ class GigglegridPostingClient(
   @Volatile
   private var refusedScope: String? = null
 
+  private val cookiesMutex = Mutex()
+
   @Volatile
   private var exemptionRefused = false
 
@@ -64,6 +68,12 @@ class GigglegridPostingClient(
    * */
   suspend fun isPassRequiredFor(scope: String): Boolean {
     return isPassRequired(scope).also { required -> if (required) refusedScope = scope }
+  }
+
+  fun forgetScopes(scopes: List<String>) {
+    if (refusedScope in scopes) {
+      refusedScope = null
+    }
   }
 
   /**
@@ -274,6 +284,11 @@ class GigglegridPostingClient(
       return
     }
 
+    // Two responses at the same time must not remove the cookies of each other
+    cookiesMutex.withLock { mergeCookies(setCookieHeaders) }
+  }
+
+  private suspend fun mergeCookies(setCookieHeaders: List<String>) {
     val oldCookies = cookieStorage.load(baseUrl.host)
     val cookieBuilder = CookieBuilder(oldCookies)
 

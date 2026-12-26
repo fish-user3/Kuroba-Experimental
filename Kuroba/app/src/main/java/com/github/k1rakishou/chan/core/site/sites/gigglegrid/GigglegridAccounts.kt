@@ -3,7 +3,9 @@ package com.github.k1rakishou.chan.core.site.sites.gigglegrid
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.boolean
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.obj
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.string
+import com.github.k1rakishou.core_logger.Logger
 import com.google.gson.JsonObject
+import java.io.IOException
 
 /**
  * Accounts of the site. The passwords are only sent to the site and never stored, it recognizes the user by the cookies.
@@ -17,7 +19,7 @@ class GigglegridAccounts(private val client: () -> GigglegridPostingClient) {
 
     return State(
       // Everybody who has posted something has a "guest" account
-      username = account.string("username")?.takeIf { account.string("kind") == "registered" },
+      username = account.string("username")?.takeIf { account.string("kind") == "registered" }?.take(MAX_USERNAME_LENGTH),
       mustChangePassword = account.boolean("must_change_password"),
       request = request?.string("requested_username")?.let { username ->
         Request(
@@ -38,31 +40,46 @@ class GigglegridAccounts(private val client: () -> GigglegridPostingClient) {
    * */
   suspend fun isCaptchaRequired(action: Action): Boolean = client().isPassRequiredFor(action.scope)
 
-  suspend fun logIn(username: String, password: String): State {
+  suspend fun logIn(username: String, password: String): State? {
     send(Action.LogIn, username, password)
-    return state()
+    return stateOrNull()
   }
 
   /**
    * The account may have to be approved by the staff first, see [State.request]
    * */
-  suspend fun signUp(username: String, password: String): State {
+  suspend fun signUp(username: String, password: String): State? {
     send(Action.SignUp, username, password)
-    return state()
+    return stateOrNull()
   }
 
-  suspend fun changePassword(currentPassword: String, newPassword: String): State {
+  suspend fun changePassword(currentPassword: String, newPassword: String): State? {
     val body = JsonObject()
     body.addProperty("current_password", currentPassword)
     body.addProperty("new_password", newPassword)
     client().api("POST", listOf("auth", "change-password"), body = body)
 
-    return state()
+    return stateOrNull()
   }
 
-  suspend fun logOut(): State {
+  suspend fun logOut(): State? {
     client().api("POST", listOf("auth", "logout"))
-    return state()
+    return stateOrNull()
+  }
+
+  /**
+   * The next captcha is for posting again
+   * */
+  fun forgetCaptcha() = client().forgetScopes(Action.entries.map { action -> action.scope })
+
+  // The site has already done what the user wanted, so it's not an error of that
+  private suspend fun stateOrNull(): State? {
+    return try {
+      state()
+    } catch (error: IOException) {
+      Logger.e(TAG, "Failed to load the account", error)
+      null
+    }
   }
 
   private suspend fun send(action: Action, username: String, password: String) {
@@ -86,6 +103,7 @@ class GigglegridAccounts(private val client: () -> GigglegridPostingClient) {
   class Request(val username: String, val isPending: Boolean, val staffNote: String)
 
   companion object {
+    private const val TAG = "GigglegridAccounts"
     const val MIN_PASSWORD_LENGTH = 10
     const val MAX_PASSWORD_LENGTH = 128
     const val MAX_USERNAME_LENGTH = 32

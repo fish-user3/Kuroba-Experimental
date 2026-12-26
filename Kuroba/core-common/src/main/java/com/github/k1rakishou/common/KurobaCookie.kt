@@ -82,6 +82,9 @@ data class KurobaCookie(
   companion object {
     private const val TAG = "KurobaCookie"
 
+    // Ten years
+    private const val MAX_AGE_SECONDS = 10L * 365 * 24 * 60 * 60
+
     val HttpDateFormatter = DateTimeFormat
       .forPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'")
       .withLocale(Locale.ENGLISH)
@@ -136,7 +139,7 @@ data class KurobaCookie(
           // Max-Age is in seconds (RFC 6265)
           val maxAgeSeconds = value.toLongOrNull()
           if (maxAgeSeconds != null) {
-            val expirationTimeMillis = currentTime + (maxAgeSeconds * 1000L)
+            val expirationTimeMillis = currentTime + (maxAgeSeconds.coerceIn(-1L, MAX_AGE_SECONDS) * 1000L)
             resultExpiration = Expiration.Time(expirationTimeMillis)
             hasMaxAge = true
           }

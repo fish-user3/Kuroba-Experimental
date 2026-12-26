@@ -61,7 +61,7 @@ class LoadChan4CaptchaUseCase(
     val boardCode = chanDescriptor.boardDescriptor().boardCode
     val urlRaw = formatCaptchaUrl(chanDescriptor, boardCode, ticket)
 
-    Logger.d(TAG, "loadCaptcha(${chanDescriptor}, ${mcl.asFormattedToken()}) requesting $urlRaw")
+    Logger.d(TAG, "loadCaptcha(${chanDescriptor}, ${mcl.asFormattedToken()}) ticket: ${ticket?.asFormattedToken()}")
 
     val requestBuilder = if (mcl.isBlank()) {
       Request.Builder()
@@ -87,9 +87,11 @@ class LoadChan4CaptchaUseCase(
 
     val response = proxiedOkHttpClient.okHttpClient().suspendCall(request)
 
-    siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor())
-      ?.siteSettingsOrNull(Chan4SiteSettings::class.java)
-      ?.storePostingCookie(response.headers)
+    if (response.request.url.host == request.url.host) {
+      siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor())
+        ?.siteSettingsOrNull(Chan4SiteSettings::class.java)
+        ?.storePostingCookie(response.headers)
+    }
 
     if (!response.isSuccessful) {
       throw BadStatusResponseException(response.code)
@@ -178,7 +180,7 @@ class LoadChan4CaptchaUseCase(
       if (previousTicket.isNullOrEmpty()) {
         Logger.debug(TAG) { "updateCaptchaTicket($chanDescriptor) ticket was already removed" }
       } else {
-        Logger.debug(TAG) { "updateCaptchaTicket($chanDescriptor) removed ticket '${previousTicket}'" }
+        Logger.debug(TAG) { "updateCaptchaTicket($chanDescriptor) removed ticket '${previousTicket.asFormattedToken()}'" }
       }
 
       return

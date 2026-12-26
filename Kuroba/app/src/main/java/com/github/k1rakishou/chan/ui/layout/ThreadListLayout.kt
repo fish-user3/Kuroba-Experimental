@@ -339,7 +339,7 @@ class ThreadListLayout @JvmOverloads constructor(
     newThreadDescriptor: ThreadDescriptor,
     postNo: Long
   ) {
-    threadPresenter?.requestNewPostLoad(postNo)
+    threadPresenter?.requestNewPostLoad(newThreadDescriptor, postNo)
 
     if (prevChanDescriptor.isCatalogDescriptor()) {
       callback?.showThread(newThreadDescriptor)
@@ -1241,7 +1241,7 @@ class ThreadListLayout @JvmOverloads constructor(
 
   interface ThreadListLayoutPresenterCallback {
     suspend fun showThread(threadDescriptor: ThreadDescriptor)
-    fun requestNewPostLoad(postNo: Long)
+    fun requestNewPostLoad(chanDescriptor: ThreadDescriptor, postNo: Long)
     fun quickReloadFromMemoryCache(chanLoadOptions: ChanLoadOptions = ChanLoadOptions.retainAll())
     suspend fun onListScrolledToBottom()
   }

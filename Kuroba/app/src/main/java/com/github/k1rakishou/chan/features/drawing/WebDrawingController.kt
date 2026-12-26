@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnLayout
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogButtons
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogController
@@ -41,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -87,7 +89,7 @@ class WebDrawingController(
     }
 
     launchCatching {
-      if (currentWebView.evaluate(WebDrawing.IS_EMPTY_SCRIPT) == "true") {
+      if (currentWebView.evaluate(WebDrawing.IS_EMPTY_SCRIPT, CLOSE_TIMEOUT_MS) == "true") {
         pop()
         return@launchCatching
       }
@@ -112,7 +114,7 @@ class WebDrawingController(
       isSaving = false
       showError(throwable)
     }) {
-      val scriptResult = currentWebView.evaluate(WebDrawing.EXPORT_SCRIPT)
+      val scriptResult = currentWebView.evaluate(WebDrawing.EXPORT_SCRIPT, EXPORT_TIMEOUT_MS)
       val file = withContext(Dispatchers.IO) {
         val image = WebDrawing.parseExportedImage(scriptResult)
           ?: throw IOException(getString(R.string.drawing_failed_to_save))
@@ -126,9 +128,12 @@ class WebDrawingController(
     }
   }
 
-  private suspend fun WebView.evaluate(script: String): String? {
-    return suspendCancellableCoroutine { continuation ->
-      evaluateJavascript(script) { result -> continuation.resumeValueSafe(result) }
+  private suspend fun WebView.evaluate(script: String, timeoutMs: Long): String? {
+    // The page doesn't answer when it hangs
+    return withTimeoutOrNull(timeoutMs) {
+      suspendCancellableCoroutine { continuation ->
+        evaluateJavascript(script) { result -> continuation.resumeValueSafe(result) }
+      }
     }
   }
 
@@ -159,7 +164,8 @@ class WebDrawingController(
       false
     }
 
-    newWebView.loadUrl(tool.url)
+    // The pages choose the size of the canvas and need to know their own one for that
+    newWebView.doOnLayout { newWebView.loadUrl(tool.url) }
     return newWebView
   }
 
@@ -242,6 +248,11 @@ class WebDrawingController(
       return WebDrawing.assetPath(tool, request.url.toString()) == null
     }
 
+    @Deprecated("Android 6 doesn't call the one above")
+    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+      return WebDrawing.assetPath(tool, url) == null
+    }
+
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
       error = getString(R.string.gigglegrid_site_page_crashed)
       destroyWebView()
@@ -277,5 +288,7 @@ class WebDrawingController(
 
   companion object {
     private const val TAG = "WebDrawingController"
+    private const val CLOSE_TIMEOUT_MS = 2_000L
+    private const val EXPORT_TIMEOUT_MS = 30_000L
   }
 }

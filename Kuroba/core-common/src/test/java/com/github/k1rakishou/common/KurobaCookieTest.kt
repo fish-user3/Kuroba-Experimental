@@ -1,6 +1,8 @@
 package com.github.k1rakishou.common
 
 import junit.framework.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KurobaCookieTest {
@@ -156,5 +158,12 @@ class KurobaCookieTest {
     val now = System.currentTimeMillis()
     val maxAge = KurobaCookie.fromRawCookie("a=b; Max-Age=60; expires=Mon, 13 Sep 2027 18:18:15 GMT", "a")!!
     assert(maxAge.expirationMillis()!! - now in 60_000L..120_000L)
+  }
+
+  @Test
+  fun `huge Max-Age is not an expired cookie`() {
+    val now = System.currentTimeMillis()
+    assertFalse(KurobaCookie.fromRawCookie("a=b; Max-Age=${Long.MAX_VALUE}", "a")!!.expired(now))
+    assertTrue(KurobaCookie.fromRawCookie("a=b; Max-Age=${Long.MIN_VALUE}", "a")!!.expired(now + 1))
   }
 }

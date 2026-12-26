@@ -317,7 +317,13 @@ class SiteSettingsScreenBuilder(
           title = { appResources.string(R.string.gigglegrid_account_setting) },
           description = { appResources.string(R.string.gigglegrid_account_setting_description) },
           callback = {
-            settingActions.presentController(GigglegridAccountController(context, site.descriptor, site.accounts))
+            val controller = GigglegridAccountController(
+              context = context,
+              siteDescriptor = site.descriptor,
+              accounts = site.accounts,
+              isConnectionSecure = site.currentDomain.isHttps
+            )
+            settingActions.presentController(controller)
           }
         )
       )

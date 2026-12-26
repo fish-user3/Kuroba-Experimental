@@ -541,6 +541,7 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_page_needed">This has to be done on the page of the site</string>
     <string name="flow_captcha_no_answer">The site didn\'t answer. Check whether the post was sent before trying again.</string>
     <string name="flow_captcha_navigation_blocked">The page tried to open another site (%1$s), it was blocked</string>
+    <string name="flow_captcha_site_says">The site says:\n%1$s</string>
     <string name="flow_captcha_error">%1$s\n\nTap here to try again.</string>
     <string name="reply_captcha_failure">Captcha failure</string>
     <string name="reply_mode_solve_captcha_and_post">Solve captcha and post</string>
@@ -1953,6 +1954,8 @@ Actual error: \'%1$s\'</string>
     <string name="gigglegrid_account_bad_username">The username must have 3 to 32 letters, numbers, _ or -</string>
     <string name="gigglegrid_account_bad_password">The password must have at least %1$d characters</string>
     <string name="gigglegrid_account_approval_required">New accounts have to be approved by the staff of the site. You can log in after that.</string>
+    <string name="gigglegrid_account_done_not_loaded">Done, but the account could not be loaded again</string>
+    <string name="gigglegrid_account_not_secure">The domain in the settings of the site has to start with https://</string>
     <string name="gigglegrid_account_request_pending">The request for @%1$s is waiting for approval. Log in with the password you chose once it is approved.</string>
     <string name="gigglegrid_account_request_denied">The request for @%1$s was denied</string>
     <string name="gigglegrid_account_request_denied_note">The request for @%1$s was denied: %2$s</string>

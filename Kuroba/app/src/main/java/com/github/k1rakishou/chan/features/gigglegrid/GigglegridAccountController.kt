@@ -36,6 +36,7 @@ import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
+import java.io.IOException
 
 /**
  * Log in, sign up, change the password and log out.
@@ -43,7 +44,8 @@ import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 class GigglegridAccountController(
   context: Context,
   private val siteDescriptor: SiteDescriptor,
-  private val accounts: GigglegridAccounts
+  private val accounts: GigglegridAccounts,
+  private val isConnectionSecure: Boolean
 ) : GigglegridDialogController(context) {
   private var state by mutableStateOf<GigglegridAccounts.State?>(null)
   private var approvalRequired by mutableStateOf(false)
@@ -66,7 +68,17 @@ class GigglegridAccountController(
     load()
   }
 
+  override fun onDestroy() {
+    super.onDestroy()
+    accounts.forgetCaptcha()
+  }
+
   private fun load() = request {
+    if (!isConnectionSecure) {
+      // The domain can be changed in the settings, passwords must not be sent without encryption
+      throw IOException(getString(R.string.gigglegrid_account_not_secure))
+    }
+
     approvalRequired = accounts.isApprovalRequired()
     accounts.state()
   }
@@ -158,8 +170,12 @@ class GigglegridAccountController(
         onPassRequired()
       }
     }) {
-      state = block()
+      val newState = block()
       isLoading = false
+      state = newState
+      if (newState == null) {
+        error = getString(R.string.gigglegrid_account_done_not_loaded)
+      }
     }
   }
 

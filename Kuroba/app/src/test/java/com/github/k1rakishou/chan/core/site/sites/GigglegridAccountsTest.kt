@@ -56,8 +56,8 @@ class GigglegridAccountsTest {
     enqueue("""{"ok":true}""", setCookie = "session=; Path=/; Max-Age=0")
     enqueue("""{"account":null,"account_request":null}""")
 
-    assertEquals("anon", accounts.logIn(" anon ", "pass word").username)
-    assertNull(accounts.logOut().username)
+    assertEquals("anon", accounts.logIn(" anon ", "pass word")?.username)
+    assertNull(accounts.logOut()?.username)
 
     server.takeRequest().let { request ->
       assertEquals("POST /api/v1/auth/login HTTP/1.1", request.requestLine)
@@ -80,9 +80,9 @@ class GigglegridAccountsTest {
     )
 
     val state = accounts.signUp("anon", "0123456789")
-    assertNull(state.username)
-    assertEquals("anon", state.request?.username)
-    assertEquals(true, state.request?.isPending)
+    assertNull(state?.username)
+    assertEquals("anon", state?.request?.username)
+    assertEquals(true, state?.request?.isPending)
     assertEquals("/api/v1/auth/register", server.takeRequest().path)
   }
 
@@ -104,11 +104,24 @@ class GigglegridAccountsTest {
     assertEquals("/api/v1/block-bypass?scope=login", server.takeRequest().path)
 
     // The captcha window has to know what it's for
-    enqueue("""{"enabled":true,"required":false,"valid":false}""")
+    val notRequired = """{"enabled":true,"required":false,"valid":false}"""
+    enqueue(notRequired)
     enqueue(required)
     assertTrue(client.isPassRequired(isNewThread = true))
     assertEquals("/api/v1/block-bypass?scope=post_thread", server.takeRequest().path)
     assertEquals("/api/v1/block-bypass?scope=login", server.takeRequest().path)
+
+    accounts.forgetCaptcha()
+    enqueue(notRequired)
+    assertFalse(client.isPassRequired(isNewThread = true))
+  }
+
+  @Test
+  fun `logged in even if the account can't be loaded`() = runBlocking {
+    enqueue("""{"account":{"kind":"registered","username":"anon"}}""", setCookie = "session=1")
+    enqueue("oops", code = 500)
+    assertNull(accounts.logIn("anon", "password"))
+    assertEquals("session=1", cookies)
   }
 
   @Test

@@ -103,12 +103,8 @@ internal class SitePostFormView(
    * @return false if it's not an image
    * */
   fun showCaptcha(base64Image: String, message: String): Boolean {
-    val bitmap = try {
-      val bytes = Base64.decode(base64Image, Base64.DEFAULT)
-      BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-    } catch (ignored: IllegalArgumentException) {
-      null
-    } ?: return false
+    val bitmap = decodeImage(base64Image)
+      ?: return false
 
     image = bitmap
     imageView.setImageBitmap(bitmap)
@@ -116,6 +112,24 @@ internal class SitePostFormView(
     input.setText("")
     listOf(imageView, input, newCaptchaButton, sendButton).forEach { view -> view.visibility = VISIBLE }
     return true
+  }
+
+  private fun decodeImage(base64Image: String): Bitmap? {
+    return try {
+      val bytes = Base64.decode(base64Image, Base64.DEFAULT)
+      val options = BitmapFactory.Options()
+      options.inJustDecodeBounds = true
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+
+      // Very big images crash the app when they are drawn
+      if (options.outWidth !in 1..SitePostForm.MAX_IMAGE_SIDE || options.outHeight !in 1..SitePostForm.MAX_IMAGE_SIDE) {
+        return null
+      }
+
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    } catch (ignored: IllegalArgumentException) {
+      null
+    }
   }
 
   private fun send() {

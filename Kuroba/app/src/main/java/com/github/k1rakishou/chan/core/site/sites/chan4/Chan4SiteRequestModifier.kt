@@ -62,7 +62,7 @@ class Chan4SiteRequestModifier(
     Logger.debug(TAG) { "modifyWebView('${urlToOpen}') cookieParts size: '${cookieParts.size}'" }
 
     cookieParts.forEach { cookiePart ->
-      Logger.debug(TAG) { "modifyWebView('${urlToOpen}') '${cookiePart.key}'='${cookiePart.value}'" }
+      Logger.debug(TAG) { "modifyWebView('${urlToOpen}') '${cookiePart.key}'='${formatToken(cookiePart.value)}'" }
     }
   }
 
@@ -87,7 +87,8 @@ class Chan4SiteRequestModifier(
   }
 
   private fun addChan4CookieHeader(requestBuilder: Request.Builder) {
-    val url = requestBuilder.build().url
+    // The query may have a captcha ticket
+    val url = requestBuilder.build().url.newBuilder().query(null).build()
 
     val postingCookie = get4chanPassCookie()
     if (postingCookie.isNullOrEmpty()) {
@@ -113,7 +114,7 @@ class Chan4SiteRequestModifier(
       return null
     }
 
-    return chan4SiteSettings.postingCookie.readBlocking()?.value
+    return chan4SiteSettings.postingCookie.readBlocking()?.value?.takeIf { value -> Chan4SiteSettings.isPostingCookieValid(value) }
   }
 
   companion object {

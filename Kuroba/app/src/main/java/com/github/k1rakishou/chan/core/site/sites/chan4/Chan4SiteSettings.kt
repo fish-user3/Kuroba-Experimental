@@ -146,12 +146,17 @@ class Chan4SiteSettings(
     private const val SET_COOKIE_HEADER = "Set-Cookie"
     private const val DELETED_COOKIE_VALUE = "deleted"
 
+    private val COOKIE_VALUE_REGEX = Regex("[\\x21-\\x3A\\x3C-\\x7E]{1,4096}")
+
+    // okhttp refuses to send bad headers, such a cookie would break every following request
+    internal fun isPostingCookieValid(value: String): Boolean = COOKIE_VALUE_REGEX.matches(value)
+
     // The last one wins, like in a browser
     internal fun parsePostingCookie(setCookieHeaders: List<String>): KurobaCookie? {
       return setCookieHeaders
         .lastOrNull { header -> header.trimStart().startsWith("${Chan4.POSTING_COOKIE}=") }
         ?.let { header -> KurobaCookie.fromRawCookie(header, Chan4.POSTING_COOKIE) }
-        ?.takeIf { cookie -> cookie.value.isNotBlank() && cookie.value != DELETED_COOKIE_VALUE }
+        ?.takeIf { cookie -> isPostingCookieValid(cookie.value) && cookie.value != DELETED_COOKIE_VALUE }
         ?.takeUnless { cookie -> cookie.expired(System.currentTimeMillis()) }
     }
   }

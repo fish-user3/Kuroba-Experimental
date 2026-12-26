@@ -65,6 +65,7 @@ internal class SitePostPageLoader(
   private var stateSince = 0L
   private var prevState: SitePostForm? = null
   private var pageFinished = false
+  private var blockedPagesCount = 0
 
   // Are changed on a background thread
   @Volatile
@@ -205,7 +206,9 @@ internal class SitePostPageLoader(
       return
     }
 
-    val message = listOfNotNull(siteError, captcha.hint.takeIf { it.isNotEmpty() }).joinToString(separator = "\n")
+    val siteText = listOfNotNull(siteError, captcha.hint.takeIf { it.isNotEmpty() }).joinToString(separator = "\n")
+    // It must not look like the app wants something from the user
+    val message = if (siteText.isEmpty()) "" else getString(R.string.flow_captcha_site_says, siteText)
     if (image == null || !nativeForm.showCaptcha(image, message)) {
       usePage(getString(R.string.flow_captcha_page_needed))
       return
@@ -452,6 +455,15 @@ internal class SitePostPageLoader(
 
       if (url != ABOUT_BLANK && shouldBlock(url)) {
         view.stopLoading()
+
+        // The page would do it again and again
+        blockedPagesCount++
+        if (blockedPagesCount > MAX_BLOCKED_PAGES) {
+          val host = Uri.parse(url).host.orEmpty()
+          result.completeExceptionally(IOException(getString(R.string.flow_captcha_navigation_blocked, host)))
+          return
+        }
+
         // Must not be called from inside of the callback
         view.post { if (!result.isCompleted) view.loadUrl(page.url.toString()) }
       }
@@ -491,6 +503,10 @@ internal class SitePostPageLoader(
         checkboxes = page.checkboxes
       )
       view.evaluateJavascript(SitePostPage.onlyOnSite(page.url, script)) { filled ->
+        if (sentByForm && filled == "true" && !pageOnly) {
+          // Neither an error nor the post, it must not be sent again without the user knowing
+          usePage(getString(R.string.flow_captcha_no_answer))
+        }
         if (filled == "true" && page.files.isNotEmpty()) {
           attachJob?.cancel()
           attachJob = pageScope?.launch { attachFiles() }
@@ -545,7 +561,7 @@ internal class SitePostPageLoader(
     override fun onJsAlert(view: WebView, url: String, message: String?, result: JsResult): Boolean {
       // Vichan shows errors like this
       if (isSitePage(url)) {
-        onSiteError(message.orEmpty().take(MAX_MESSAGE_LENGTH))
+        onSiteError(SitePostForm.cleanError(message.orEmpty()))
       }
 
       result.confirm()
@@ -599,7 +615,7 @@ internal class SitePostPageLoader(
     private const val SEND_TIMEOUT_MS = 90_000L
     private val WRONG_CAPTCHA_REGEX = Regex("captcha|verif", RegexOption.IGNORE_CASE)
     private const val NEW_THREAD_REDIRECT_TIME_MS = 15_000L
-    private const val MAX_MESSAGE_LENGTH = 300
+    private const val MAX_BLOCKED_PAGES = 3
     private const val FILES_DIR_PREFIX = "post_"
     private const val ABOUT_BLANK = "about:blank"
 

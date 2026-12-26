@@ -31,10 +31,12 @@ sealed interface SitePostForm {
   data class Captcha(val imageId: String, val hint: String) : SitePostForm
 
   companion object {
+    const val MAX_IMAGE_SIDE = 1200
     private const val MAX_HINT_LENGTH = 200
     private const val MAX_ERROR_LENGTH = 300
     private const val MAX_IMAGE_LENGTH = 6 * 1024 * 1024
     private const val IMAGE_PREFIX = "data:image/png;base64,"
+    private val INVISIBLE_CHARACTERS_REGEX = Regex("[\\s\\p{C}]+")
     private val gson = Gson()
 
     /**
@@ -63,7 +65,7 @@ sealed interface SitePostForm {
     window.__kurobaImageNo = (window.__kurobaImageNo || 0) + 1;
   }
   var hint = box.querySelector('.captcha-div p');
-  return { state: 'captcha', image: String(window.__kurobaImageNo), hint: hint ? hint.textContent : '' };
+  return { state: 'captcha', image: String(window.__kurobaImageNo), hint: hint ? hint.textContent.slice(0, 1000) : '' };
 })();
 """
 
@@ -83,8 +85,8 @@ sealed interface SitePostForm {
   try {
     var image = document.querySelector('.kuroba-form #captcha_image');
     var canvas = document.createElement('canvas');
-    canvas.width = Math.min(image.naturalWidth, 1200);
-    canvas.height = Math.min(image.naturalHeight, 1200);
+    canvas.width = Math.min(image.naturalWidth, $MAX_IMAGE_SIDE);
+    canvas.height = Math.min(image.naturalHeight, $MAX_IMAGE_SIDE);
     canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL('image/png');
   } catch (error) { return null; }
@@ -107,7 +109,7 @@ sealed interface SitePostForm {
 (function() {
   var message = document.querySelector('#alert_message');
   if (!message || !message.getClientRects().length) { return null; }
-  var text = message.textContent;
+  var text = message.textContent.slice(0, 1000);
   var close = document.querySelector('#alert_close, #alert_handler .alert_button');
   if (close) { close.click(); } else { message.remove(); }
   return { error: text };
@@ -163,14 +165,21 @@ sealed interface SitePostForm {
         "loading" -> CaptchaLoading
         "captcha" -> Captcha(
           imageId = state.text("image").take(16),
-          hint = state.text("hint").take(MAX_HINT_LENGTH).replace(Regex("[\\s\\p{Cntrl}]+"), " ").trim()
+          hint = cleanText(state.text("hint"), MAX_HINT_LENGTH)
         )
         else -> NotLoaded
       }
     }
 
     fun parseError(json: String?): String? {
-      return parseObject(json)?.text("error")?.take(MAX_ERROR_LENGTH)?.trim()?.takeIf { it.isNotEmpty() }
+      return parseObject(json)?.text("error")?.let { error -> cleanError(error) }?.takeIf { it.isNotEmpty() }
+    }
+
+    fun cleanError(text: String): String = cleanText(text, MAX_ERROR_LENGTH)
+
+    // Without line breaks and characters that change the direction of the text
+    private fun cleanText(text: String, maxLength: Int): String {
+      return text.take(maxLength).replace(INVISIBLE_CHARACTERS_REGEX, " ").trim()
     }
 
     /**
