@@ -150,8 +150,8 @@ class SitePostPageTest {
     assertTrue(pageWithOwnButton.isPostRequest("https://soyjak.st/post.php".toHttpUrl()))
 
     fun script(form: SitePostPage.Form) = SitePostPage.fillFormScript(emptyMap(), false, false, "soy", 12L, form = form)
-    assertTrue(script(SitePostPage.Form.VichanWithOwnButton).contains("position: fixed"))
-    assertFalse(script(SitePostPage.Form.Vichan).contains("position: fixed"))
+    assertTrue(script(SitePostPage.Form.VichanWithOwnButton).contains("captcha-div"))
+    assertFalse(script(SitePostPage.Form.Vichan).contains("captcha-div"))
   }
 
   @Test

@@ -6,8 +6,11 @@ import android.text.Spanned
 import android.util.AttributeSet
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.core.text.getSpans
@@ -15,6 +18,7 @@ import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.concurrency.KurobaCoroutineScope
 import com.github.k1rakishou.chan.core.concurrency.SerializedCoroutineExecutor
 import com.github.k1rakishou.chan.core.helper.DialogFactory
+import com.github.k1rakishou.chan.core.helper.ProxyStorage
 import com.github.k1rakishou.chan.core.manager.GlobalWindowInsetsManager
 import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
@@ -39,6 +43,8 @@ import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutVisibility
 import com.github.k1rakishou.chan.features.reply.left.VichanEmbedComposerController
 import com.github.k1rakishou.chan.features.reply.left.VichanReplyButton
 import com.github.k1rakishou.chan.features.search.remotemedia.ImageSearchController
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePagePreloader
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPageLoader
 import com.github.k1rakishou.chan.ui.compose.providers.ComposeEntrypoint
 import com.github.k1rakishou.chan.ui.controller.FloatingListMenuController
 import com.github.k1rakishou.chan.ui.controller.ThreadControllerType
@@ -55,6 +61,7 @@ import com.github.k1rakishou.chan.utils.WebUrlMovementMethod
 import com.github.k1rakishou.chan.utils.WebViewUrl
 import com.github.k1rakishou.chan.utils.viewModelByKeyEager
 import com.github.k1rakishou.common.AndroidUtils
+import com.github.k1rakishou.common.AppConstants
 import com.github.k1rakishou.common.requireComponentActivity
 import com.github.k1rakishou.common.resumeValueSafe
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
@@ -62,6 +69,7 @@ import com.github.k1rakishou.model.data.descriptor.PostDescriptor
 import com.github.k1rakishou.model.data.post.ChanPost
 import com.github.k1rakishou.v2.KurobaSettings
 import com.github.k1rakishou.v2.parameters.ReplyMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -93,6 +101,10 @@ class ReplyLayoutView @JvmOverloads constructor(
   lateinit var siteManager: SiteManager
   @Inject
   lateinit var kurobaWebUrlRouter: KurobaWebUrlRouter
+  @Inject
+  lateinit var proxyStorage: ProxyStorage
+  @Inject
+  lateinit var appConstants: AppConstants
 
   private lateinit var replyLayoutViewModel: ReplyLayoutViewModel
   private lateinit var replyLayoutCallbacks: ReplyLayoutViewModel.ThreadListLayoutCallbacks
@@ -128,11 +140,54 @@ class ReplyLayoutView @JvmOverloads constructor(
           return@ComposeEntrypoint
         }
 
+        val chanDescriptor by replyLayoutViewModel.boundChanDescriptor
+        val replyLayoutState by replyLayoutViewModel.replyLayoutState
+        // Nothing is loaded when the user only looks at the reply layout
+        val isWriting by remember {
+          derivedStateOf {
+            val state = replyLayoutState
+              ?: return@derivedStateOf false
+            !state.replyLayoutVisibility.value.isCollapsed()
+              && (state.replyTextState.text.isNotBlank() || state.attachables.value.attachables.isNotEmpty())
+          }
+        }
+        LaunchedEffect(chanDescriptor, isWriting) {
+          chanDescriptor?.takeIf { isWriting }?.let { descriptor -> keepSitePageLoaded(descriptor) }
+        }
+
         ReplyLayout(
           replyLayoutViewModel = replyLayoutViewModel,
           onPresolveCaptchaButtonClicked = replyLayoutCallbacks::onPresolveCaptchaButtonClicked,
         )
       }
+    }
+  }
+
+  /**
+   * Some sites only accept posts from their own page, it's loaded while the user is writing
+   * */
+  private suspend fun keepSitePageLoaded(chanDescriptor: ChanDescriptor) {
+    val customCaptcha = siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor())
+      ?.actions?.postAuthenticate()?.customCaptcha
+    val captchaFlow = (customCaptcha as? SiteAuthentication.CustomCaptcha.FlowCaptcha)?.flow
+      ?: return
+
+    try {
+      repeat(MAX_SITE_PAGE_LOADS) {
+        val request = captchaFlow.pageToPreload(chanDescriptor)
+          ?: return
+        // WebView doesn't use the proxies of the app
+        if (proxyStorage.getProxyByUri(request.url.toUri(), ProxyStorage.ProxyActionType.SiteRequests).isNotEmpty()) {
+          return
+        }
+
+        if (!SitePostPageLoader.isPageOpened || SitePagePreloader.isPageLoaded) {
+          SitePagePreloader.preload(request, appConstants.userAgentMightBeOverridden)
+        }
+        delay(SitePagePreloader.LIFETIME_MS)
+      }
+    } finally {
+      SitePagePreloader.clear()
     }
   }
 
@@ -846,6 +901,7 @@ class ReplyLayoutView @JvmOverloads constructor(
   }
 
   companion object {
+    private const val MAX_SITE_PAGE_LOADS = 2
     private const val MAX_VOICE_FILE_BYTES = 8L * 1024 * 1024
     private const val ACTION_DELETE_THIS_FILE = 1
     private const val ACTION_DELETE_SELECTED_FILES = 2

@@ -539,6 +539,8 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_whole_page">Whole page</string>
     <string name="flow_captcha_image">Captcha</string>
     <string name="flow_captcha_new">New captcha</string>
+    <string name="flow_captcha_page_loading">Loading the page of the site…</string>
+    <string name="flow_captcha_page_rejected">The site didn\'t accept its own check of the page, so it was loaded again. Your post is still there, tap Post again.</string>
     <string name="flow_captcha_loading">Loading the captcha…</string>
     <string name="flow_captcha_adding_files">Adding your files…</string>
     <string name="flow_captcha_sending">Sending…</string>

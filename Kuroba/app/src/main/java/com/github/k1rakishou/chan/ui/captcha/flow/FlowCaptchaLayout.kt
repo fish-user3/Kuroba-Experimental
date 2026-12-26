@@ -252,7 +252,8 @@ class FlowCaptchaLayout(
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     )
 
-    val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP, frame)
+    val preloadedWebView = if (page.form.sentByOwnButton) SitePagePreloader.take(page.url, context) else null
+    val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP, frame, preloadedWebView ?: WebView(context))
     val pageHeight = webView.layoutParams.height
     frame.webView = webView
     webView.setBackgroundColor(Color.WHITE)
@@ -280,6 +281,15 @@ class FlowCaptchaLayout(
     )
     formView.setBackgroundColor(themeEngine.chanTheme.backColor)
     frame.addView(formView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    // The button of the page must not be used before the page is ready
+    val loadingView = ColorizableTextView(context)
+    loadingView.gravity = Gravity.CENTER
+    loadingView.text = getString(R.string.flow_captcha_page_loading)
+    loadingView.setBackgroundColor(themeEngine.chanTheme.backColor)
+    loadingView.isClickable = true
+    loadingView.visibility = if (page.form.sentByOwnButton) VISIBLE else GONE
+    frame.addView(loadingView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
     fun switchTo(isPage: Boolean) {
       formView.visibility = if (isPage) GONE else VISIBLE
@@ -315,10 +325,17 @@ class FlowCaptchaLayout(
     val currentLoader = SitePostPageLoader(
       webView = webView,
       page = page,
+      isPreloaded = preloadedWebView != null,
       confirmFiles = ::confirmFiles,
       nativeForm = nativeForm,
       onMessage = ::showStatus,
+      onLoading = {
+        if (page.form.sentByOwnButton) {
+          loadingView.visibility = VISIBLE
+        }
+      },
       onContentHeight = { heightDp ->
+        loadingView.visibility = GONE
         val height = heightDp
           ?.let { dp(it.toFloat().coerceAtLeast(OWN_BUTTON_PAGE_HEIGHT_DP)).coerceAtMost(pageHeight) }
           ?: pageHeight
@@ -391,13 +408,13 @@ class FlowCaptchaLayout(
   private fun createWebView(
     resultDeferred: CompletableDeferred<String>,
     heightDp: Float,
-    parent: ViewGroup = container
+    parent: ViewGroup = container,
+    webView: WebView = WebView(context)
   ): WebView {
     if (parent === container) {
       removeCaptchaViews()
     }
 
-    val webView = WebView(context)
     captchaViews += webView
 
     webView.settings.apply {

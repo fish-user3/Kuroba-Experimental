@@ -80,10 +80,6 @@ class SitePostPage(
     return isSitePage(otherUrl) && otherUrl.encodedPath.endsWith("/post.php")
   }
 
-  private fun isSameOrigin(first: HttpUrl, second: HttpUrl): Boolean {
-    return first.scheme == second.scheme && first.host == second.host && first.port == second.port
-  }
-
   /**
    * Vichan redirects to the new post after posting: "/soy/thread/123.html#456"
    * */
@@ -112,6 +108,14 @@ class SitePostPage(
 
   companion object {
     const val POLL_ACTION = "upload-poll"
+
+    private fun isSameOrigin(first: HttpUrl, second: HttpUrl): Boolean {
+      return first.scheme == second.scheme && first.host == second.host && first.port == second.port
+    }
+
+    fun isSameOrigin(first: String, second: HttpUrl): Boolean {
+      return first.toHttpUrlOrNull()?.let { url -> isSameOrigin(url, second) } == true
+    }
 
     /**
      * Takes everything that the user has attached to the post
@@ -181,7 +185,6 @@ class SitePostPage(
       return text("error").takeIf { it.isNotBlank() }?.let { error -> Answer.Error(error) } ?: Answer.Unknown
     }
 
-    private const val OWN_BUTTON_HEIGHT = 64
     private const val MAX_FILE_NAME_BYTES = 200
     private const val MAX_EXTENSION_LENGTH = 10
     private val POSTED_URL_REGEX = Regex("/(?:res|thread)/(\\d+)[^/]*$")
@@ -189,6 +192,14 @@ class SitePostPage(
 
     // The scripts of the page have been executed
     const val IS_FORM_READY = "document.readyState === 'complete' || performance.timing.domContentLoadedEventEnd > 0"
+
+    // The site checks its page when the post is sent, that needs everything that the page loads. But there can be images
+    // that take forever.
+    const val IS_PAGE_READY = "document.readyState === 'complete' || (performance.timing.domContentLoadedEventEnd > 0 && " +
+      "Date.now() - performance.timing.domContentLoadedEventEnd > 10000)"
+
+    // The page has to be loaded again after that
+    const val IS_PAGE_REJECTED_SCRIPT = "window.__kurobaRejected === true"
 
     // Set by the script below once the site says that the post was accepted (the page is not reloaded in that case)
     const val POSTED_NO_SCRIPT = "(/^\\d{1,19}$/.exec(String(window.__kurobaPostedNo || '')) || [''])[0]"
@@ -218,15 +229,8 @@ class SitePostPage(
       }
     """.trimIndent()
 
-    // The button is the only thing that has to be used when there is no captcha. The text is above the image, it would
-    // be behind the button or the keyboard otherwise.
+    // The text is above the image, it would be behind the keyboard otherwise. The button is left as it is.
     private val OWN_BUTTON_CSS = """
-      html.kuroba-form-only body { padding-bottom: ${OWN_BUTTON_HEIGHT + 16}px !important; }
-      html.kuroba-form-only .kuroba-form input[type="submit"][name="post"] {
-        position: fixed !important; left: 8px !important; right: 8px !important; bottom: 8px !important; z-index: 1;
-        width: calc(100% - 16px) !important; height: ${OWN_BUTTON_HEIGHT}px !important; margin: 0 !important;
-        font-size: 20px !important; font-weight: bold !important;
-      }
       html.kuroba-form-only .kuroba-form .captcha-div:not([style*="none"]) {
         display: flex; flex-direction: column; max-width: calc(100vw - 8px); overflow-x: auto;
       }
@@ -244,7 +248,7 @@ class SitePostPage(
   if (!form || !document.documentElement.classList.contains('kuroba-form-only')) { return 0; }
   var popup = document.querySelector('#alert_handler');
   var isPopupShown = popup && popup.getClientRects().length > 0;
-  return Math.ceil(Math.max(form.getBoundingClientRect().height + $OWN_BUTTON_HEIGHT + 32, isPopupShown ? 320 : 0));
+  return Math.ceil(Math.max(form.getBoundingClientRect().height + 16, isPopupShown ? 320 : 0));
 })();
 """
 
@@ -339,6 +343,9 @@ class SitePostPage(
   if (needed) { hideOthers(form, needed); }
   // Everything that is added to the page later (like popups) is not hidden, but its parents may be
   new MutationObserver(function(mutations) {
+    // Some other message may replace it right after that
+    var message = document.querySelector('#alert_message');
+    if (message && /integrity/i.test(message.textContent.slice(0, 1000))) { window.__kurobaRejected = true; }
     mutations.forEach(function(mutation) {
       Array.prototype.forEach.call(mutation.addedNodes, function(added) {
         if (added.nodeType !== 1 || !(added.matches(captcha) || added.querySelector(captcha))) { return; }

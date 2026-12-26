@@ -18,6 +18,7 @@ import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaUi
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
 import com.github.k1rakishou.chan.ui.captcha.flow.ImageCaptcha
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePagePreloader
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostSolution
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
@@ -355,6 +356,15 @@ open class VichanFormActions(
       if (cloudFlareCookies.isNotEmpty() && cloudFlareCookies.all { char -> char in ' '..'~' }) {
         site.requestModifier.storeCloudFlareCookies(url, cloudFlareCookies)
       }
+    }
+
+    override fun pageToPreload(chanDescriptor: ChanDescriptor): SitePagePreloader.Request? {
+      if (!sentByOwnButton) {
+        return null
+      }
+
+      val url = pageUrl(chanDescriptor)
+      return SitePagePreloader.Request(url, site.requestModifier.getCloudFlareCookies(url))
     }
 
     override suspend fun solveWithoutWindow(chanDescriptor: ChanDescriptor): CaptchaSolution? {
