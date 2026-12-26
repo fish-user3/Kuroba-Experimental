@@ -1760,6 +1760,7 @@ Actual error: \'%1$s\'</string>
     <string name="gigglegrid_too_many_files">Only %1$d files and GIFs can be attached to a post</string>
     <string name="gigglegrid_delete_files_only_not_supported">This site can\'t delete only the files, delete the whole post instead</string>
     <string name="gigglegrid_vote_up">Vote +1</string>
+    <string name="gigglegrid_own_vote">\u0020(your vote: %1$s)</string>
     <string name="gigglegrid_vote_down">Vote -1</string>
     <string name="gigglegrid_emotes">Emotes</string>
     <string name="gigglegrid_gif">GIF</string>

@@ -49,6 +49,21 @@ class GigglegridSiteSettings(
     )
   }
 
+  /**
+   * Board code -> posts the user has voted for, see [GigglegridOwnVotes]
+   * */
+  val ownVotes by lazy {
+    KurobaMapSetting<String, String>(
+      database = dependencies.settingsDatabase,
+      kurobaSettingInfo = this,
+      moshi = dependencies.moshi,
+      mapperTo = { keyValue -> KurobaMapSetting.MapSettingEntry(keyValue.key, keyValue.value) },
+      mapperFrom = { entry -> KurobaMapSetting.KeyValue(entry.key, entry.value) },
+      key = KurobaSettingKey.Site.Gigglegrid.OwnVotes(siteDescriptor.siteName),
+      default = emptyMap()
+    )
+  }
+
   // All reply forms of the board must show the flags that are going to be sent
   private val flagFlows = ConcurrentHashMap<String, MutableStateFlow<List<String>>>()
 

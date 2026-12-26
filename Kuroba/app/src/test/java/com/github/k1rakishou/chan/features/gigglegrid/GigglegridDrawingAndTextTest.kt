@@ -81,6 +81,9 @@ class GigglegridDrawingAndTextTest {
     assertEquals("comment\n\n \u25B2  3  \u25BC ", withScore.toString())
     assertEquals("comment", extrasText.apply(withScore, null, URL, isCatalog = false).toString())
 
+    val voted = extrasText.apply("comment", GigglegridPostExtras(score = 3), URL, isCatalog = false, ownVote = false)
+    assertTrue(voted.toString(), voted.endsWith(" (your vote: -1)"))
+
     val links = (withPoll as Spanned).getSpans(0, withPoll.length, GigglegridLinkable::class.java)
     assertEquals(
       setOf(GigglegridLinkable.Action.OpenPoll, GigglegridLinkable.Action.VoteUp, GigglegridLinkable.Action.VoteDown),

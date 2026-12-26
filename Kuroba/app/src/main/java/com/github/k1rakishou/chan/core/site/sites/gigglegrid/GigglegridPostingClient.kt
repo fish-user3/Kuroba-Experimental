@@ -14,14 +14,22 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSource
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * Everything that has to be done before a post can be sent: the "block bypass" pass (captcha + proof-of-work, good for
@@ -141,6 +149,50 @@ class GigglegridPostingClient(
     }
   }
 
+  /**
+   * Server-sent events. Ends when the connection is lost. Never has any cookies.
+   * */
+  fun eventStream(path: List<String>): Flow<ServerEvent> = callbackFlow {
+    val requestBuilder = Request.Builder()
+      .url(apiUrl(path))
+      .header("Accept", EVENT_STREAM_TYPE)
+      // A compressed stream may be delayed
+      .header("Accept-Encoding", "identity")
+    modifyRequest(requestBuilder)
+
+    val client = okHttpClient().withoutRedirects().newBuilder()
+      .callTimeout(0, TimeUnit.SECONDS)
+      // The site sends something at least every half a minute
+      .readTimeout(EVENT_STREAM_TIMEOUT_SEC, TimeUnit.SECONDS)
+      .build()
+    val call = client.newCall(requestBuilder.build())
+
+    call.enqueue(object : Callback {
+      override fun onFailure(call: Call, e: IOException) {
+        close(e)
+      }
+
+      override fun onResponse(call: Call, response: Response) {
+        val error = try {
+          response.use {
+            if (!response.isSuccessful || response.header("Content-Type")?.startsWith(EVENT_STREAM_TYPE) != true) {
+              throw EventStreamRefusedException(response.code)
+            }
+
+            readEvents(response.body.source()) { event -> trySendBlocking(event) }
+          }
+          null
+        } catch (error: IOException) {
+          error
+        }
+
+        close(error)
+      }
+    })
+
+    awaitClose { call.cancel() }
+  }
+
   suspend fun addCookies(requestBuilder: Request.Builder) {
     val cookies = cookieStorage.load(baseUrl.host)
     if (cookies.isNotNullNorBlank()) {
@@ -251,6 +303,10 @@ class GigglegridPostingClient(
     suspend fun save(host: String, cookies: String)
   }
 
+  class ServerEvent(val name: String, val data: String)
+
+  class EventStreamRefusedException(val code: Int) : IOException("Bad response from the site ($code)")
+
   class Challenge(val challenge: String, val seed: String, val powParams: GigglegridPow.Params)
 
   class ApiException(val code: String?, message: String) : IOException(message) {
@@ -272,6 +328,9 @@ class GigglegridPostingClient(
   }
 
   companion object {
+    private const val EVENT_STREAM_TYPE = "text/event-stream"
+    private const val EVENT_STREAM_TIMEOUT_SEC = 90L
+    private const val MAX_EVENT_LENGTH = 1024L * 1024
     private const val MAX_COOKIES_LENGTH = 8192
     private const val MAX_API_RESPONSE_SIZE = 4L * 1024 * 1024
     private const val MAX_ERROR_LENGTH = 500
@@ -279,6 +338,38 @@ class GigglegridPostingClient(
     private val COOKIE_VALUE_REGEX = Regex("[\\x21-\\x3A\\x3C-\\x7E]{0,4096}")
     private val EXPIRED_COOKIE_REGEX = Regex(";\\s*max-age=(0|-\\d+)\\s*(;|$)", RegexOption.IGNORE_CASE)
     val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+    internal fun readEvents(source: BufferedSource, onEvent: (ServerEvent) -> Unit) {
+      var name = ""
+      val data = StringBuilder()
+
+      while (!source.exhausted()) {
+        // Throws when the line is too long
+        val line = source.readUtf8LineStrict(MAX_EVENT_LENGTH)
+        val value = line.substringAfter(':', "").removePrefix(" ")
+
+        when (line.substringBefore(':')) {
+          "event" -> name = value
+          "data" -> {
+            if (data.length + value.length > MAX_EVENT_LENGTH) {
+              throw IOException("The event is too big")
+            }
+            if (data.isNotEmpty()) {
+              data.append('\n')
+            }
+            data.append(value)
+          }
+          // Comments and heartbeats start with a colon
+          "" -> if (line.isEmpty()) {
+            if (data.isNotEmpty()) {
+              onEvent(ServerEvent(name, data.toString()))
+            }
+            name = ""
+            data.setLength(0)
+          }
+        }
+      }
+    }
 
     fun parseJsonObject(json: String): JsonObject? {
       return try {

@@ -217,6 +217,7 @@ sealed class KurobaSettingKey(val raw: String) {
     sealed class Gigglegrid(siteName: String, key: String) : Site(siteName, key) {
       data class PostingCookies(val siteName: String) : Gigglegrid(siteName, "PostingCookies")
       data class LastUsedFlags(val siteName: String) : Gigglegrid(siteName, "LastUsedFlags")
+      data class OwnVotes(val siteName: String) : Gigglegrid(siteName, "OwnVotes")
     }
 
     sealed class Chan8(siteName: String, key: String) : Site(siteName, key) {

@@ -57,6 +57,7 @@ class GigglegridPostExtrasLoader(
       return failed()
     }
 
+    site.features.ownVotes.load(postDescriptor.boardDescriptor().boardCode)
     site.features.postExtras(chanDescriptor(postLoaderData), postDescriptor.postNo)
 
     val post = chanThreadManager.get().getPost(postDescriptor)
@@ -80,15 +81,16 @@ class GigglegridPostExtrasLoader(
 
     val chanDescriptor = chanDescriptor(post.postDescriptor, isCatalog)
     val extras = site.features.loadedPostExtras(chanDescriptor, post.postDescriptor.postNo)
+    val ownVote = site.features.ownVotes.loadedVote(post.postDescriptor)
     val postUrl = site.urlHandler.desktopUrl(post.postDescriptor.descriptor, post.postDescriptor.postNo, null).orEmpty()
 
     val oldComment = post.postComment.comment()
-    val newComment = extrasText.apply(oldComment, extras, postUrl, isCatalog)
+    val newComment = extrasText.apply(oldComment, extras, postUrl, isCatalog, ownVote)
     if (oldComment.toString() == newComment.toString()) {
       return false
     }
 
-    post.postComment.updateCurrentComment { comment -> extrasText.apply(comment, extras, postUrl, isCatalog) }
+    post.postComment.updateCurrentComment { comment -> extrasText.apply(comment, extras, postUrl, isCatalog, ownVote) }
     return true
   }
 

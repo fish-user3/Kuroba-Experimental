@@ -19,8 +19,10 @@ import com.github.k1rakishou.chan.core.helper.ChanLoadProgressEvent
 import com.github.k1rakishou.chan.core.helper.ChanLoadProgressNotifier
 import com.github.k1rakishou.chan.core.helper.DialogFactory
 import com.github.k1rakishou.chan.core.loader.impl.GigglegridPostExtrasLoader
+import com.github.k1rakishou.chan.core.manager.ApplicationVisibilityManager
 import com.github.k1rakishou.chan.core.manager.ArchivesManager
 import com.github.k1rakishou.chan.core.manager.ChanThreadManager
+import com.github.k1rakishou.chan.core.manager.CurrentOpenedDescriptorStateManager
 import com.github.k1rakishou.chan.core.manager.GlobalWindowInsetsManager
 import com.github.k1rakishou.chan.core.manager.PostFilterManager
 import com.github.k1rakishou.chan.core.manager.PostHideManager
@@ -30,7 +32,9 @@ import com.github.k1rakishou.chan.core.presenter.ThreadPresenter.ThreadPresenter
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
 import com.github.k1rakishou.chan.core.site.loader.ChanLoaderException
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridFeatures
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLinkable
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLiveUpdates
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPlayerController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPollController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPostExtrasText
@@ -101,7 +105,9 @@ import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
@@ -159,6 +165,10 @@ class ThreadLayout @JvmOverloads constructor(
   lateinit var snackbarManagerFactoryLazy: Lazy<SnackbarManagerFactory>
   @Inject
   lateinit var appResourcesLazy: Lazy<AppResources>
+  @Inject
+  lateinit var applicationVisibilityManagerLazy: Lazy<ApplicationVisibilityManager>
+  @Inject
+  lateinit var currentOpenedDescriptorStateManagerLazy: Lazy<CurrentOpenedDescriptorStateManager>
   @Inject
   lateinit var gigglegridPostExtrasLoaderLazy: Lazy<GigglegridPostExtrasLoader>
 
@@ -329,6 +339,10 @@ class ThreadLayout @JvmOverloads constructor(
     openThreadInArchiveButton.setOnClickListener(this)
 
     replyButton.setOnClickListener(this)
+
+    if (threadControllerType == ThreadControllerType.Thread) {
+      coroutineScope.launch { GigglegridLiveUpdates(visibleThreadFlow(), gigglegridLiveUpdatesCallback).run() }
+    }
 
     coroutineScope.launch {
       chanLoadProgressNotifier.progressEventsFlow
@@ -941,6 +955,48 @@ class ThreadLayout @JvmOverloads constructor(
           }
         )
         callback.presentController(controller, true)
+      }
+    }
+  }
+
+  private fun visibleThreadFlow(): Flow<ChanDescriptor.ThreadDescriptor?> {
+    val currentOpenedDescriptorStateManager = currentOpenedDescriptorStateManagerLazy.get()
+
+    return combine(
+      applicationVisibilityManagerLazy.get().applicationVisibilityUpdatesFlow,
+      currentOpenedDescriptorStateManager.currentThreadDescriptorFlow,
+      currentOpenedDescriptorStateManager.currentFocusedControllers
+    ) { applicationVisibility, threadDescriptor, _ ->
+      threadDescriptor?.takeIf {
+        applicationVisibility.isInForeground() && currentOpenedDescriptorStateManager.isDescriptorFocused(threadDescriptor)
+      }
+    }
+  }
+
+  private val gigglegridLiveUpdatesCallback = object : GigglegridLiveUpdates.Callback {
+    override fun features(threadDescriptor: ChanDescriptor.ThreadDescriptor): GigglegridFeatures? {
+      val site = siteManager.bySiteDescriptorAndActive(threadDescriptor.siteDescriptor()) as? BaseGigglegridSite
+      return site?.features
+    }
+
+    override fun isWatching(): Boolean = presenter.isWatching()
+
+    override fun postsCount(threadDescriptor: ChanDescriptor.ThreadDescriptor): Int {
+      return chanThreadManager.getThreadPostsCount(threadDescriptor)
+    }
+
+    override fun canReload(): Boolean {
+      return presenter.isWatching() && presenter.chanThreadLoadingState != ThreadPresenter.ChanThreadLoadingState.Loading
+    }
+
+    override fun reloadThread() = presenter.normalLoad()
+
+    override suspend fun showUpdatedPosts(postDescriptors: List<PostDescriptor>) {
+      val updatedPosts = chanThreadManager.getPosts(postDescriptors)
+        .filter { post -> gigglegridPostExtrasLoaderLazy.get().update(post, isCatalog = false) }
+
+      if (updatedPosts.isNotEmpty()) {
+        onPostsUpdated(updatedPosts)
       }
     }
   }

@@ -29,7 +29,8 @@ data class GigglegridBoardFeatures(
   val games: Boolean,
   val gamesNeedAccount: Boolean,
   val player: Boolean,
-  val scoring: Boolean
+  val scoring: Boolean,
+  val liveUpdates: Boolean
 ) {
   val hasFlagsToPick: Boolean
     get() = flags || geoFlag || geoFlagPick
@@ -37,11 +38,11 @@ data class GigglegridBoardFeatures(
   companion object {
     private const val MAX_BOARDS = 500
 
-    fun parseBoards(json: JsonObject, gifPickerEnabled: Boolean): List<GigglegridBoardFeatures> {
-      return json.array("boards").take(MAX_BOARDS).mapNotNull { board -> parse(board, gifPickerEnabled) }
+    fun parseBoards(json: JsonObject, gifPickerEnabled: Boolean, liveUpdates: Boolean = false): List<GigglegridBoardFeatures> {
+      return json.array("boards").take(MAX_BOARDS).mapNotNull { board -> parse(board, gifPickerEnabled, liveUpdates) }
     }
 
-    private fun parse(board: JsonObject, gifPickerEnabled: Boolean): GigglegridBoardFeatures? {
+    private fun parse(board: JsonObject, gifPickerEnabled: Boolean, liveUpdates: Boolean): GigglegridBoardFeatures? {
       val slug = board.string("slug")
         ?: return null
 
@@ -61,7 +62,8 @@ data class GigglegridBoardFeatures(
         games = board.boolean("enable_games"),
         gamesNeedAccount = board.boolean("games_require_account"),
         player = board.boolean("enable_sync_player"),
-        scoring = board.boolean("enable_post_scoring")
+        scoring = board.boolean("enable_post_scoring"),
+        liveUpdates = liveUpdates
       )
     }
   }
@@ -216,6 +218,17 @@ data class GigglegridPoll(
   val hasVoted: Boolean
     get() = viewerChoices.isNotEmpty()
 
+  /**
+   * The site only sends them to the one who has voted and [other] was received that way.
+   * */
+  fun withOwnVotesOf(other: GigglegridPoll?): GigglegridPoll {
+    if (other == null || hasVoted) {
+      return this
+    }
+
+    return copy(viewerChoices = other.viewerChoices, isCreator = isCreator || other.isCreator)
+  }
+
   fun isClosedAt(now: Long): Boolean = isClosed || (expiresAt != null && expiresAt <= now)
 
   fun percentOf(option: Option): Int {
@@ -275,14 +288,6 @@ data class GigglegridPoll(
         isCreator = json.boolean("is_creator")
       )
     }
-
-    private fun parseTime(time: String): Long? {
-      return try {
-        ISODateTimeFormat.dateTimeParser().parseMillis(time)
-      } catch (ignored: IllegalArgumentException) {
-        null
-      }
-    }
   }
 }
 
@@ -332,13 +337,49 @@ data class GigglegridPlayer(
   val needsAccount: Boolean,
   val canEnqueue: Boolean,
   val canVoteSkip: Boolean,
+  val canControl: Boolean,
   val currentItemId: String?,
   val isPlaying: Boolean,
+  val startedAt: Long?,
+  val pausedPositionSec: Double,
+  val loopPlaylist: Boolean,
+  val serverNow: Long?,
   val skipVotes: Long,
   val skipThreshold: Long,
   val votedToSkip: Boolean,
   val items: List<Item>
 ) {
+  val currentItem: Item?
+    get() = items.firstOrNull { item -> item.id == currentItemId }
+
+  /**
+   * @param now the time of the server
+   * */
+  fun positionSecAt(now: Long): Double {
+    val playedSec = if (isPlaying && startedAt != null) (now - startedAt) / 1000.0 else 0.0
+    val position = (pausedPositionSec + playedSec).coerceAtLeast(0.0)
+    val durationSec = currentItem?.durationSec ?: 0L
+
+    return if (durationSec > 0L) position.coerceAtMost(durationSec.toDouble()) else position
+  }
+
+  /**
+   * Events are the same for everybody, so they don't have what this user can do.
+   * */
+  fun updatedBy(event: GigglegridPlayer): GigglegridPlayer {
+    val removableIds = items.filter { item -> item.canRemove }.map { item -> item.id }.toSet()
+
+    return event.copy(
+      enabled = enabled,
+      needsAccount = needsAccount,
+      canEnqueue = canEnqueue,
+      canControl = canControl,
+      canVoteSkip = canVoteSkip,
+      votedToSkip = votedToSkip && currentItemId == event.currentItemId,
+      items = event.items.map { item -> item.copy(canRemove = item.id in removableIds) }
+    )
+  }
+
   data class Item(val id: String, val youtubeId: String, val title: String, val durationSec: Long, val canRemove: Boolean) {
     val url: String
       get() = "https://www.youtube.com/watch?v=$youtubeId"
@@ -359,8 +400,13 @@ data class GigglegridPlayer(
         needsAccount = json.boolean("require_account"),
         canEnqueue = json.boolean("can_enqueue"),
         canVoteSkip = json.boolean("can_vote_skip"),
+        canControl = json.boolean("can_control"),
         currentItemId = json.string("current_item_id"),
         isPlaying = json.boolean("is_playing"),
+        startedAt = json.string("started_at")?.let { time -> parseTime(time) },
+        pausedPositionSec = json.string("paused_position_sec")?.toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0,
+        loopPlaylist = json.boolean("loop_playlist"),
+        serverNow = json.long("server_now_ms").takeIf { time -> time > 0L },
         skipVotes = json.long("skip_votes").coerceAtLeast(0),
         skipThreshold = json.long("skip_threshold").coerceAtLeast(0),
         votedToSkip = json.boolean("viewer_voted_skip"),
@@ -407,14 +453,18 @@ data class GigglegridPostExtras(
         val postNo = post.long("post_no").takeIf { postNo -> postNo > 0L }
           ?: return@mapNotNull null
 
-        return@mapNotNull postNo to GigglegridPostExtras(
-          poll = GigglegridPoll.parse(post.obj("poll")),
-          voiceChat = GigglegridVoiceChat.parse(post.obj("vc")),
-          game = GigglegridGame.parse(post.obj("game")),
-          score = post.string("score")?.toLongOrNull(),
-          playerTitle = if (post.boolean("is_op")) playerTitle(thread) else null
-        )
+        return@mapNotNull postNo to parsePost(post, thread)
       }.toMap()
+    }
+
+    fun parsePost(post: JsonObject, thread: JsonObject?): GigglegridPostExtras {
+      return GigglegridPostExtras(
+        poll = GigglegridPoll.parse(post.obj("poll")),
+        voiceChat = GigglegridVoiceChat.parse(post.obj("vc")),
+        game = GigglegridGame.parse(post.obj("game")),
+        score = post.string("score")?.toLongOrNull(),
+        playerTitle = if (post.boolean("is_op")) playerTitle(thread) else null
+      )
     }
 
     fun parseCatalog(json: JsonObject): Map<Long, GigglegridPostExtras> {
@@ -449,6 +499,14 @@ data class GigglegridPostExtras(
 
       return thread.string("active_player_title").orEmpty().singleLine(200)
     }
+  }
+}
+
+private fun parseTime(time: String): Long? {
+  return try {
+    ISODateTimeFormat.dateTimeParser().parseMillis(time)
+  } catch (ignored: IllegalArgumentException) {
+    null
   }
 }
 

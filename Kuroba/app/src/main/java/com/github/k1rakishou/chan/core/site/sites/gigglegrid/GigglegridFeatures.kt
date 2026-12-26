@@ -8,12 +8,22 @@ import com.github.k1rakishou.model.data.descriptor.PostDescriptor
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.random.Random
 
 /**
  * Everything the site has besides plain text and files: emotes, gifs, flags, polls, voice chats, the shared player...
@@ -21,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 class GigglegridFeatures(
   private val siteUrl: () -> HttpUrl,
   private val client: () -> GigglegridPostingClient,
+  val ownVotes: GigglegridOwnVotes,
   private val currentTime: () -> Long = { System.currentTimeMillis() }
 ) {
   private val cache = ConcurrentHashMap<String, CachedValue>()
@@ -35,14 +46,134 @@ class GigglegridFeatures(
     return postDrafts.getOrPut(chanDescriptor) { MutableStateFlow(GigglegridPostDraft()) }
   }
 
-  fun onPosted(chanDescriptor: ChanDescriptor) {
+  private val _threadEvents = MutableSharedFlow<Pair<ChanDescriptor.ThreadDescriptor, GigglegridThreadEvent>>(
+    extraBufferCapacity = 64,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST
+  )
+
+  /**
+   * Events of the thread that is on the screen.
+   * */
+  val threadEvents: SharedFlow<Pair<ChanDescriptor.ThreadDescriptor, GigglegridThreadEvent>> = _threadEvents.asSharedFlow()
+
+  private val _postsVotedFor = MutableSharedFlow<PostDescriptor>(
+    extraBufferCapacity = 64,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST
+  )
+  val postsVotedFor: SharedFlow<PostDescriptor> = _postsVotedFor.asSharedFlow()
+
+  suspend fun onPosted(chanDescriptor: ChanDescriptor, comment: String) {
     postDrafts[chanDescriptor]?.let { draft -> draft.value = GigglegridPostDraft() }
+
+    if (chanDescriptor is ChanDescriptor.ThreadDescriptor) {
+      ownVotes.onPosted(chanDescriptor, comment)
+        .forEach { postNo -> _postsVotedFor.emit(PostDescriptor.create(chanDescriptor, postNo)) }
+    }
+  }
+
+  /**
+   * @return those of the [hashes] that the site already has the files of
+   * */
+  suspend fun findUploadedFiles(hashes: List<String>): Set<String> {
+    if (hashes.isEmpty()) {
+      return emptySet()
+    }
+
+    val body = JsonObject()
+    body.add("hashes", JsonArray().also { array -> hashes.distinct().take(MAX_HASHES).forEach { hash -> array.add(hash) } })
+
+    val json = try {
+      client().api("POST", listOf("media", "check"), body = body)
+    } catch (error: IOException) {
+      // They will be uploaded again, that's all
+      Logger.error(TAG) { "Failed to check hashes of files: ${error.message}" }
+      return emptySet()
+    }
+
+    return json.get("existing")?.takeIf { element -> element.isJsonArray }?.asJsonArray?.toList().orEmpty()
+      .take(MAX_HASHES)
+      .mapNotNull { hash -> hash.takeIf { it.isJsonPrimitive }?.asString?.lowercase() }
+      .filter { hash -> hash in hashes }
+      .toSet()
+  }
+
+  /**
+   * Listens for the changes of the thread until it's cancelled or the site refuses to send them.
+   * */
+  suspend fun listenForThreadEvents(threadDescriptor: ChanDescriptor.ThreadDescriptor) {
+    var failures = 0
+
+    while (failures < MAX_EVENT_STREAM_FAILURES) {
+      val startedAt = currentTime()
+      var refused = false
+
+      client().eventStream(threadPath(threadDescriptor) + "events")
+        .mapNotNull { event ->
+          if (event.name == "connected") {
+            return@mapNotNull GigglegridThreadEvent.Connected
+          }
+
+          return@mapNotNull GigglegridPostingClient.parseJsonObject(event.data)?.let { json -> GigglegridThreadEvent.parse(json) }
+        }
+        .flowOn(Dispatchers.IO)
+        .catch { error ->
+          if (error !is IOException) {
+            throw error
+          }
+
+          Logger.error(TAG) { "Lost the events of $threadDescriptor: ${error.message}" }
+          refused = error is GigglegridPostingClient.EventStreamRefusedException && error.code in 400..499 && error.code != 429
+        }
+        .collect { event ->
+          updateExtras(threadDescriptor, event)
+          _threadEvents.emit(threadDescriptor to event)
+        }
+
+      if (refused) {
+        return
+      }
+
+      failures = if (currentTime() - startedAt >= STABLE_CONNECTION_MS) 0 else failures + 1
+      delay(eventStreamRetryDelay(failures))
+    }
+  }
+
+  private fun updateExtras(threadDescriptor: ChanDescriptor.ThreadDescriptor, event: GigglegridThreadEvent) {
+    when (event) {
+      is GigglegridThreadEvent.PostsChanged -> if (event.postNo != null && event.extras != null) {
+        updateExtras(threadDescriptor, event.postNo) { old ->
+          event.extras.copy(poll = event.extras.poll?.withOwnVotesOf(old.poll), playerTitle = old.playerTitle)
+        }
+      }
+      is GigglegridThreadEvent.PollUpdated -> updateExtras(threadDescriptor, event.postNo) { old ->
+        old.copy(poll = old.poll?.let { poll -> event.applyTo(poll) })
+      }
+      is GigglegridThreadEvent.VoiceChatUpdated -> updateExtras(threadDescriptor, event.postNo) { old ->
+        old.copy(voiceChat = event.voiceChat)
+      }
+      is GigglegridThreadEvent.GameUpdated -> updateExtras(threadDescriptor, event.postNo) { old -> old.copy(game = event.game) }
+      is GigglegridThreadEvent.PlayerUpdated -> updateExtras(threadDescriptor, threadDescriptor.threadNo) { old ->
+        old.copy(playerTitle = event.player.currentItem?.title)
+      }
+      GigglegridThreadEvent.Connected -> Unit
+    }
+  }
+
+  private fun updateExtras(chanDescriptor: ChanDescriptor, postNo: Long, update: (GigglegridPostExtras) -> GigglegridPostExtras) {
+    extras.computeIfPresent(chanDescriptor) { _, cached ->
+      cached.copy(posts = cached.posts + (postNo to update(cached.posts[postNo] ?: GigglegridPostExtras())))
+    }
   }
 
   suspend fun boardFeatures(boardCode: String): GigglegridBoardFeatures? {
     val boards = cached("boards") {
-      val gifPickerEnabled = client().api("GET", listOf("site-config")).boolean("gif_picker_enabled")
-      return@cached GigglegridBoardFeatures.parseBoards(client().api("GET", listOf("boards")), gifPickerEnabled)
+      val siteConfig = client().api("GET", listOf("site-config"))
+
+      return@cached GigglegridBoardFeatures.parseBoards(
+        json = client().api("GET", listOf("boards")),
+        gifPickerEnabled = siteConfig.boolean("gif_picker_enabled"),
+        liveUpdates = siteConfig.boolean("live_updates_enabled")
+      )
     }
 
     return boards.firstOrNull { board -> board.boardCode == boardCode }
@@ -157,10 +288,7 @@ class GigglegridFeatures(
     val chanDescriptor = postDescriptor.descriptor
     val updatedExtras = (extras[chanDescriptor]?.posts?.get(postDescriptor.postNo) ?: GigglegridPostExtras()).copy(poll = poll)
 
-    extras.computeIfPresent(chanDescriptor) { _, cached ->
-      cached.copy(posts = cached.posts + (postDescriptor.postNo to updatedExtras))
-    }
-
+    updateExtras(chanDescriptor, postDescriptor.postNo) { updatedExtras }
     return updatedExtras
   }
 
@@ -204,7 +332,10 @@ class GigglegridFeatures(
   private suspend fun loadPostExtras(chanDescriptor: ChanDescriptor): Map<Long, GigglegridPostExtras> {
     if (chanDescriptor is ChanDescriptor.ThreadDescriptor) {
       val json = client().api("GET", threadPath(chanDescriptor), maxResponseSize = MAX_POSTS_RESPONSE_SIZE, withCookies = false)
-      return GigglegridPostExtras.parseThread(json)
+      val oldPosts = extras[chanDescriptor]?.posts.orEmpty()
+      return GigglegridPostExtras.parseThread(json).mapValues { (postNo, postExtras) ->
+        postExtras.copy(poll = postExtras.poll?.withOwnVotesOf(oldPosts[postNo]?.poll))
+      }
     }
 
     val path = listOf("boards", chanDescriptor.boardCode(), "catalog")
@@ -274,10 +405,21 @@ class GigglegridFeatures(
     private const val MAX_QUERY_LENGTH = 100
     private const val MAX_REPORT_REASON_LENGTH = 500
     private const val MAX_CACHED_EXTRAS = 16
+    private const val MAX_HASHES = 16
+    private const val MAX_EVENT_STREAM_FAILURES = 12
+    private const val STABLE_CONNECTION_MS = 20_000L
+    private const val MIN_RETRY_DELAY_MS = 1_000L
+    private const val MAX_RETRY_DELAY_MS = 30_000L
     private const val MAX_POSTS_RESPONSE_SIZE = 8L * 1024 * 1024
     private const val CACHE_TIME_MS = 10L * 60 * 1000
     private const val CATALOG_EXTRAS_CACHE_TIME_MS = 5L * 60 * 1000
     private const val THREAD_EXTRAS_CACHE_TIME_MS = 60L * 1000
     private const val MISSING_POST_CACHE_TIME_MS = 10L * 1000
+
+    // Everybody would come back at the same moment without the random part
+    internal fun eventStreamRetryDelay(failures: Int): Long {
+      val delay = (MIN_RETRY_DELAY_MS shl failures.coerceIn(0, 5)).coerceAtMost(MAX_RETRY_DELAY_MS)
+      return delay / 2 + Random.nextLong(delay / 2 + 1)
+    }
   }
 }

@@ -28,6 +28,9 @@ import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 import com.github.k1rakishou.model.data.site.SiteBoards
 import com.github.k1rakishou.v2.parameters.ReplyMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNot
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import okhttp3.HttpUrl
@@ -67,7 +70,16 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
       modifyRequest = { requestBuilder -> requestModifier.modifyGenericRequest(this, requestBuilder) }
     )
   }
-  val features by lazy { GigglegridFeatures(siteUrl = { currentDomain }, client = { postingClient }) }
+  val features by lazy {
+    GigglegridFeatures(
+      siteUrl = { currentDomain },
+      client = { postingClient },
+      ownVotes = GigglegridOwnVotes(
+        load = { boardCode -> settings.ownVotes.get(boardCode) },
+        save = { boardCode, votes -> settings.ownVotes.put(boardCode, votes) }
+      )
+    )
+  }
   override val urlHandler: SiteUrlHandler by lazy { GigglegridUrlHandler(this) }
   override val endpoints: SiteEndpoints by lazy { GigglegridEndpoints(this) }
   override val api: SiteApi by lazy { GigglegridApi(this) }
@@ -93,9 +105,16 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
     override suspend fun post(replyChanDescriptor: ChanDescriptor, replyMode: ReplyMode): Flow<SiteActions.PostResult> {
       val replyUrl = requireNotNull(site.endpoints.reply(replyChanDescriptor))
 
-      val replyCall = GigglegridReplyCall(gigglegridSite, replyChanDescriptor, replyUrl)
+      return flow {
+        val replyCall = GigglegridReplyCall(gigglegridSite, replyChanDescriptor, replyUrl)
+        val results = site.httpCallManager.makePostHttpCallWithProgress(replyCall, replyChanDescriptor)
+        emitAll(results.filterNot { replyCall.needsToUploadAgain })
 
-      return site.httpCallManager.makePostHttpCallWithProgress(replyCall, replyChanDescriptor)
+        if (replyCall.needsToUploadAgain) {
+          val secondReplyCall = GigglegridReplyCall(gigglegridSite, replyChanDescriptor, replyUrl, reuseUploadedFiles = false)
+          emitAll(site.httpCallManager.makePostHttpCallWithProgress(secondReplyCall, replyChanDescriptor))
+        }
+      }
         .map { result ->
           when (result) {
             is HttpCall.HttpCallWithProgressResult.Success -> {

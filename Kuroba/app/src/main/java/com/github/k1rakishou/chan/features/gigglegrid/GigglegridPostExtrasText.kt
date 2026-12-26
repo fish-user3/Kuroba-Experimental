@@ -31,6 +31,7 @@ class GigglegridPostExtrasText(
     extras: GigglegridPostExtras?,
     postUrl: String,
     isCatalog: Boolean,
+    ownVote: Boolean? = null,
     now: Long = System.currentTimeMillis()
   ): CharSequence {
     val commentWithoutExtras = strip(comment)
@@ -38,7 +39,7 @@ class GigglegridPostExtrasText(
       return commentWithoutExtras
     }
 
-    val text = build(extras, postUrl, isCatalog, now)
+    val text = build(extras, postUrl, isCatalog, ownVote, now)
     if (text.isEmpty()) {
       return commentWithoutExtras
     }
@@ -57,7 +58,13 @@ class GigglegridPostExtrasText(
     return result
   }
 
-  private fun build(extras: GigglegridPostExtras, postUrl: String, isCatalog: Boolean, now: Long): SpannableStringBuilder {
+  private fun build(
+    extras: GigglegridPostExtras,
+    postUrl: String,
+    isCatalog: Boolean,
+    ownVote: Boolean?,
+    now: Long
+  ): SpannableStringBuilder {
     val lines = mutableListOf<CharSequence>()
 
     fun action(text: String, action: GigglegridLinkable.Action): CharSequence {
@@ -111,6 +118,7 @@ class GigglegridPostExtrasText(
         .append(action(" \u25B2 ", GigglegridLinkable.Action.VoteUp))
         .append(" ${extras.score} ")
         .append(action(" \u25BC ", GigglegridLinkable.Action.VoteDown))
+        .append(if (ownVote == null) "" else appResources.string(R.string.gigglegrid_own_vote, if (ownVote) "+1" else "-1"))
     }
 
     val builder = SpannableStringBuilder()

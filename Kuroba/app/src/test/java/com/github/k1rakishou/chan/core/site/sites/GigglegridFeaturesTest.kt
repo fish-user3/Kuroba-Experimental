@@ -5,12 +5,14 @@ import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridBoardFeat
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridCatalogItem
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridFeatures
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridGif
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridOwnVotes
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPlayer
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPoll
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostDraft
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostExtras
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridReplyCall
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridThreadEvent
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyState
 import com.github.k1rakishou.chan.features.reply.data.Reply
 import com.github.k1rakishou.chan.features.reply.data.ReplyFile
@@ -20,7 +22,10 @@ import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.PostDescriptor
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
@@ -62,7 +67,8 @@ class GigglegridFeaturesTest {
       modifyRequest = {}
     )
   }
-  private val features by lazy { GigglegridFeatures({ server.url("/") }, { client }, { now }) }
+  private val savedVotes = mutableMapOf<String, String>()
+  private val features by lazy { GigglegridFeatures({ server.url("/") }, { client }, createOwnVotes(), { now }) }
 
   private val board = BoardDescriptor.create("Chud.win", "chud")
   private val thread = ChanDescriptor.ThreadDescriptor.create(board, 100L)
@@ -73,6 +79,11 @@ class GigglegridFeaturesTest {
   fun tearDown() {
     server.shutdown()
   }
+
+  private fun createOwnVotes() = GigglegridOwnVotes(
+    load = { boardCode -> savedVotes[boardCode] },
+    save = { boardCode, votes -> savedVotes[boardCode] = votes }
+  )
 
   private fun enqueue(body: String, code: Int = 200) {
     server.enqueue(MockResponse().setResponseCode(code).setBody(body))
@@ -343,6 +354,19 @@ class GigglegridFeaturesTest {
   }
 
   @Test
+  fun `own poll votes are kept`() = runBlocking {
+    val thread = """{"thread":{},"posts":[{"post_no":105,"poll":$POLL}]}"""
+    enqueue(thread)
+    features.postExtras(this@GigglegridFeaturesTest.thread, 105)
+    enqueue("""{"poll":${POLL.replace("\"viewer_choices\":null", "\"viewer_choices\":[1]")}}""")
+    features.vote(post, setOf(1))
+
+    now += 120_000L
+    enqueue(thread)
+    assertEquals(setOf(1), features.postExtras(this@GigglegridFeaturesTest.thread, 105)?.poll?.viewerChoices)
+  }
+
+  @Test
   fun `poll validation`() {
     fun create(
       options: List<String> = listOf("a", " ", "b"),
@@ -377,7 +401,7 @@ class GigglegridFeaturesTest {
     reply.comment = "hi"
     reply.options = "sage"
 
-    val body = GigglegridReplyCall.createRequestBody(reply, fullDraft, listOf("one", "country:af"), "token", false, null)
+    val body = GigglegridReplyCall.createRequestBody(reply, fullDraft, listOf("one", "country:af"), "token", false, emptySet(), null)
     val json = json(body.text())
 
     assertTrue(body.contentType().toString().startsWith("application/json"))
@@ -397,23 +421,26 @@ class GigglegridFeaturesTest {
     assertEquals("""[{"provider":"klipy","slug":"gif-1","is_spoiler":true}]""", json.get("gif_attachments").toString())
   }
 
-  @Test
-  fun `reply with files is sent as multipart`() {
-    val file = temporaryFolder.newFile("1").also { it.writeText("RIFF") }
-    val replyFile = ReplyFile(Gson(), file, temporaryFolder.newFile("2"))
+  private fun replyFile(fileName: String, content: String): ReplyFile {
+    val replyFile = ReplyFile(Gson(), temporaryFolder.newFile().also { it.writeText(content) }, temporaryFolder.newFile())
     replyFile.storeFileMetaInfo(
       ReplyFileMeta(
         fileUuidStringNullable = UUID.randomUUID().toString(),
-        fileNameNullable = "voice-1.wav",
-        originalFileNameNullable = "voice-1.wav",
+        fileNameNullable = fileName,
+        originalFileNameNullable = fileName,
         spoiler = true,
         addedOnNullable = 1L
       )
     ).unwrap()
-    val reply = Reply(thread)
-    reply.putReplyFiles(listOf(replyFile))
+    return replyFile
+  }
 
-    val body = GigglegridReplyCall.createRequestBody(reply, fullDraft, emptyList(), "token", true, null)
+  @Test
+  fun `reply with files is sent as multipart`() {
+    val reply = Reply(thread)
+    reply.putReplyFiles(listOf(replyFile("voice-1.wav", "RIFF")))
+
+    val body = GigglegridReplyCall.createRequestBody(reply, fullDraft, emptyList(), "token", true, emptySet(), null)
     val text = body.text()
 
     assertTrue(body.contentType().toString().startsWith("multipart/form-data; boundary=----WebKitFormBoundary"))
@@ -421,6 +448,149 @@ class GigglegridFeaturesTest {
     assertTrue(text.contains("""{"title":"vc","talk_mode":"ptt"}"""))
     assertTrue(text.contains("name=\"spoiler_indices\""))
     assertTrue(text.contains("name=\"subject\""))
+    assertFalse(text.contains("existing_files"))
+  }
+
+  @Test
+  fun `files that the site has are not uploaded again`() = runBlocking {
+    val files = listOf(replyFile("a.png", "abc"), replyFile("b.png", "def"))
+    val hash = GigglegridReplyCall.sha256(files.first().fileOnDisk)
+    assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hash)
+
+    enqueue("""{"existing":["${hash.uppercase()}","${"0".repeat(64)}",{}]}""")
+    enqueue("""{"error":{"code":"RATE_LIMITED","message":"Wait"}}""", 429)
+    val uploadedFiles = features.findUploadedFiles(listOf(hash, "1"))
+    assertEquals(setOf(hash), uploadedFiles)
+    assertEquals(emptySet<String>(), features.findUploadedFiles(listOf(hash)))
+    assertEquals(emptySet<String>(), features.findUploadedFiles(emptyList()))
+
+    server.takeRequest().let { request ->
+      assertEquals("/api/v1/media/check", request.path)
+      assertEquals("""{"hashes":["$hash","1"]}""", request.body.readUtf8())
+    }
+    assertEquals(2, server.requestCount)
+
+    val existingFile = """[{"sha256":"$hash","original_filename":"a.png","is_spoiler":true,"position":0}]"""
+    fun body(replyFiles: List<ReplyFile>): RequestBody {
+      val reply = Reply(thread).also { reply -> reply.putReplyFiles(replyFiles) }
+      return GigglegridReplyCall.createRequestBody(reply, GigglegridPostDraft(), emptyList(), "token", false, uploadedFiles, null)
+    }
+
+    body(files).text().let { text ->
+      assertTrue(text.contains(existingFile))
+      assertFalse(text.contains("filename=\"a.png\""))
+      assertTrue(text.contains("filename=\"b.png\""))
+      assertTrue(text.substringAfter("name=\"spoiler_indices\"").trim().lines().contains("0"))
+    }
+    assertEquals(existingFile, json(body(files.take(1)).text()).get("existing_files").toString())
+  }
+
+  @Test
+  fun `files are only uploaded again when the site asks for them`() {
+    val error = """{"error":{"code":"MEDIA_REUPLOAD_REQUIRED","message":"x"}}"""
+    assertTrue(GigglegridReplyCall.isUploadNeeded(409, error))
+    assertFalse(GigglegridReplyCall.isUploadNeeded(400, error))
+    assertFalse(GigglegridReplyCall.isUploadNeeded(409, """{"error":{"code":"OTHER"}}"""))
+    assertFalse(GigglegridReplyCall.isUploadNeeded(409, "oops"))
+  }
+
+  @Test
+  fun `own votes are remembered`() = runBlocking {
+    features.ownVotes.load("chud")
+    assertNull(features.ownVotes.loadedVote(post))
+
+    features.onPosted(thread, "text\n>>105\n+1\n>>106\n-1\n\n>>107\n\n+1\n>>108 +1\n>>>/chud/109\n+1")
+    assertEquals(true, features.ownVotes.loadedVote(post))
+    assertEquals(mapOf(105L to true, 106L to false), createOwnVotes().load("chud"))
+
+    features.onPosted(thread, ">>105\r\n-1")
+    assertEquals("-106 -105", savedVotes["chud"])
+    assertEquals(emptyMap<Long, Boolean>(), GigglegridOwnVotes.decode("x + +a"))
+  }
+
+  @Test
+  fun `events of a thread`() = runBlocking {
+    enqueue("""{"thread":{},"posts":[{"post_no":100,"is_op":true,"score":1},{"post_no":105,"poll":$POLL}]}""")
+    features.postExtras(thread, 105)
+    server.takeRequest()
+
+    val events = listOf(
+      "event: connected\ndata: {\"thread_no\":100}",
+      ": heartbeat",
+      """data: {"type":"poll_updated","post_no":105,"counts":[5,5],"total_votes":10,"total_voters":9,"results_visible":true}""",
+      """data: {"type":"post_created","post":{"post_no":106,"score":0}}""",
+      """data: {"type":"player_updated","player":{"items":[{"id":"1","youtube_id":"abcdefghijk","title":"V"}],"current_item_id":"1"}}""",
+      "data: oops",
+      """data: {"type":"something_new"}""",
+      """id: 1${"\n"}event: vc_updated${"\n"}data: {"type":"vc_updated","post_no":106,${"\n"}data: "vc":{"status":"live"}}"""
+    )
+    server.enqueue(
+      MockResponse().setHeader("Content-Type", "text/event-stream; charset=utf-8").setBody(events.joinToString("\n\n", postfix = "\n\n"))
+    )
+    server.enqueue(MockResponse().setResponseCode(404))
+
+    val received = mutableListOf<GigglegridThreadEvent>()
+    val job = launch(start = CoroutineStart.UNDISPATCHED) {
+      features.threadEvents.collect { (threadDescriptor, event) ->
+        assertEquals(thread, threadDescriptor)
+        received += event
+      }
+    }
+    features.listenForThreadEvents(thread)
+    yield()
+    job.cancel()
+
+    assertEquals(
+      listOf("Connected", "PollUpdated", "PostsChanged", "PlayerUpdated", "VoiceChatUpdated"),
+      received.map { event -> event.javaClass.simpleName }
+    )
+    assertEquals(listOf(5L, 5L), features.loadedPostExtras(thread, 105)?.poll?.options?.map { it.count })
+    assertEquals("V", features.loadedPostExtras(thread, 100)?.playerTitle)
+    assertEquals(0L, features.loadedPostExtras(thread, 106)?.score)
+    assertEquals("live", features.loadedPostExtras(thread, 106)?.voiceChat?.status)
+
+    server.takeRequest().let { request ->
+      assertEquals("/api/v1/boards/chud/threads/100/events", request.path)
+      assertNull(request.getHeader("Cookie"))
+    }
+    // It was refused, so there are no more attempts
+    assertEquals(3, server.requestCount)
+  }
+
+  @Test
+  fun `too long events are refused`() {
+    val source = Buffer().writeUtf8("data: ${"a".repeat(2 * 1024 * 1024)}\n\n")
+    assertThrows(IOException::class.java) { GigglegridPostingClient.readEvents(source) { error("Must not be received") } }
+  }
+
+  @Test
+  fun `delays between connections`() {
+    assertTrue((0..100).all { GigglegridFeatures.eventStreamRetryDelay(0) in 500..1_000 })
+    assertTrue((0..100).all { GigglegridFeatures.eventStreamRetryDelay(100) in 15_000..30_000 })
+  }
+
+  @Test
+  fun `position of the shared player`() {
+    fun player(playing: Boolean, extra: String = "") = GigglegridPlayer.parse(
+      json(
+        """{"enabled":true,"can_control":true,"current_item_id":"1","is_playing":$playing,"started_at":"2026-12-26T00:00:00.000Z",
+          "paused_position_sec":10.5,"items":[{"id":"1","youtube_id":"abcdefghijk","duration_sec":60,"can_remove":true}]$extra}"""
+      )
+    )!!
+    val start = 1_798_243_200_000L
+
+    assertEquals(20.5, player(playing = true).positionSecAt(start + 10_000), 0.001)
+    assertEquals(60.0, player(playing = true).positionSecAt(start + 100_000), 0.001)
+    assertEquals(0.0, player(playing = true).positionSecAt(start - 100_000), 0.001)
+    assertEquals(10.5, player(playing = false).positionSecAt(start + 10_000), 0.001)
+
+    val event = GigglegridPlayer.parse(
+      json("""{"current_item_id":"2","is_playing":true,"items":[{"id":"1","youtube_id":"abcdefghijk"},{"id":"2","youtube_id":"abcdefghijl"}]}""")
+    )!!
+    val updated = player(playing = false, extra = ""","viewer_voted_skip":true""").updatedBy(event)
+    assertTrue(updated.canControl && updated.enabled && updated.isPlaying)
+    assertFalse(updated.votedToSkip)
+    assertEquals(listOf(true, false), updated.items.map { item -> item.canRemove })
   }
 
   companion object {
