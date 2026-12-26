@@ -526,11 +526,15 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_solve">Solve the captcha to be able to post</string>
     <string name="flow_captcha_enter_text">Enter the text from the image (tap here to get another one)</string>
     <string name="flow_captcha_verifying">Verifying, this may take a while…</string>
-    <string name="flow_captcha_post_on_site">Solve the captcha and send your post here.</string>
-    <string name="flow_captcha_post_on_site_with_files">Your %1$d file(s) are added automatically. Solve the captcha and send your post here.</string>
-    <string name="flow_captcha_attach_files_manually">Your files could not be added automatically. Tap the file button to add them, then solve the captcha and send your post here.</string>
+    <string name="flow_captcha_post_on_site">Solve the captcha if there is one, then tap Send.</string>
+    <string name="flow_captcha_post_on_site_with_files">Your %1$d file(s) are added automatically. Solve the captcha if there is one, then tap Send.</string>
+    <string name="flow_captcha_attach_files_manually">Your files could not be added automatically. Tap the file button to add them, then solve the captcha if there is one and tap Send.</string>
     <string name="flow_captcha_confirm_files">Give these files to the page?</string>
-    <string name="flow_captcha_post_was_sent">I sent it, close</string>
+    <string name="flow_captcha_send_clicked">Sent to the site, this closes once the post is there</string>
+    <string name="flow_captcha_not_sent">It was not sent yet. Do what the page asks for, then tap Send again.</string>
+    <string name="flow_captcha_use_button_of_page">Send it with the button of the page</string>
+    <string name="flow_captcha_open_in_browser">Copy the text and open the browser</string>
+    <string name="flow_captcha_text_copied">Your text was copied, paste it in the browser. Files have to be added there too.</string>
     <string name="flow_captcha_whole_page">Whole page</string>
     <string name="flow_captcha_image">Captcha</string>
     <string name="flow_captcha_new">New captcha</string>
@@ -593,7 +597,7 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="reply_layout_spoiler_flag_updated">Spoiler flag updated</string>
     <string name="reply_layout_error_toast_generic_message">Operation failed. Error: \'%1$s\'</string>
     <string name="reply_layout_ban_dialog_clear_cookies">Clear cookies</string>
-    <string name="reply_layout_ban_dialog_verify_email">Verify email</string>
+    <string name="reply_layout_ban_dialog_post_on_page">Post on the page of 4chan</string>
 
     <string name="layout_reply_files_area_too_many_attachables_text">Too many files to display them all at once (%1$d out of %2$d max). Upload or delete some of them to display the rest.</string>
     <string name="layout_reply_files_area_delete_file_action">Delete this file</string>

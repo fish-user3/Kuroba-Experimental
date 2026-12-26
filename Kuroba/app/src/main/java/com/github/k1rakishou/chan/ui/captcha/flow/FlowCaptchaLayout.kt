@@ -32,6 +32,7 @@ import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.dp
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.common.AppConstants
+import com.github.k1rakishou.common.AndroidUtils
 import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
@@ -39,6 +40,7 @@ import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.UUID
@@ -176,6 +178,63 @@ class FlowCaptchaLayout(
     return textDeferred.await().also { removeCaptchaViews() }
   }
 
+  override suspend fun awaitImageCaptcha(captcha: ImageCaptcha): ImageCaptcha.Answer? {
+    removeCaptchaViews()
+
+    val answerDeferred = CompletableDeferred<ImageCaptcha.Answer?>()
+    var tappedAt: Pair<Float, Float>? = null
+    lateinit var formView: SitePostFormView
+
+    formView = SitePostFormView(
+      context = context,
+      accentColor = themeEngine.chanTheme.accentColor,
+      listener = object : SitePostFormView.Listener {
+        override fun onImageTapped(x: Float, y: Float) {
+          tappedAt = x to y
+        }
+
+        override fun onNewCaptchaClicked() {
+          answerDeferred.complete(null)
+        }
+
+        override fun onSendClicked(captchaText: String) {
+          val answer = ImageCaptcha.Answer(
+            text = captchaText,
+            x = tappedAt?.let { (x, _) -> (x * formView.imageWidth).toInt() },
+            y = tappedAt?.let { (_, y) -> (y * formView.imageHeight).toInt() }
+          )
+          answerDeferred.complete(answer)
+        }
+      }
+    )
+
+    if (!formView.showCaptcha(captcha.base64Image, captcha.message)) {
+      throw IOException("The site sent a bad captcha image")
+    }
+
+    captchaViews += formView
+    statusView.visibility = GONE
+    container.addView(
+      formView,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    )
+
+    // The site also replaces it when it gets old
+    val refreshJob = scope.launch {
+      delay(IMAGE_CAPTCHA_LIFETIME_MS)
+      if (!formView.isTextEntered) {
+        answerDeferred.complete(null)
+      }
+    }
+
+    try {
+      return answerDeferred.await()
+    } finally {
+      refreshJob.cancel()
+      removeCaptchaViews()
+    }
+  }
+
   override suspend fun awaitPostOnSitePage(page: SitePostPage): SitePostPage.Result {
     val pageMessage = when (page.files.size) {
       0 -> getString(R.string.flow_captcha_post_on_site)
@@ -261,17 +320,27 @@ class FlowCaptchaLayout(
     openPageButton.text = getString(R.string.flow_captcha_open_page)
     openPageButton.setOnClickListener { currentLoader.usePage(null) }
 
-    // In case the site doesn't tell that the post was sent
-    val button = ColorizableButton(context)
-    button.text = getString(R.string.flow_captcha_post_was_sent)
-    button.setOnClickListener { currentLoader.finish() }
+    val sendButton = ColorizableButton(context)
+    sendButton.text = getString(R.string.send)
+    sendButton.setOnClickListener { currentLoader.sendFromPage() }
 
     val wholePageButton = ColorizableButton(context)
     wholePageButton.text = getString(R.string.flow_captcha_whole_page)
     wholePageButton.setOnClickListener { currentLoader.toggleWholePage() }
 
-    listOf(wholePageButton, button).forEach { view ->
+    listOf(wholePageButton, sendButton).forEach { view ->
       pageButtons.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+    }
+    if (page.form.url != null) {
+      val browserButton = ColorizableButton(context)
+      browserButton.text = getString(R.string.flow_captcha_open_in_browser)
+      browserButton.setOnClickListener {
+        AndroidUtils.setClipboardContent("Post", page.fields[page.form.text].orEmpty())
+        showStatus(getString(R.string.flow_captcha_text_copied))
+        AppModuleAndroidUtils.openLink(page.url.toString())
+      }
+      captchaViews += browserButton
+      container.addView(browserButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
     listOf(pageButtons, openPageButton).forEach { view ->
       captchaViews += view
@@ -422,6 +491,7 @@ class FlowCaptchaLayout(
     private const val MAX_TOKEN_LENGTH = 4096
     private const val MAX_ERROR_LENGTH = 64
     private const val MAX_TEXT_LENGTH = 32
+    private const val IMAGE_CAPTCHA_LIFETIME_MS = 90_000L
     private const val SITE_PAGE_HEIGHT_DP = 1200f
     private const val WIDGET_HEIGHT_DP = 560f
     private const val TEXT_CAPTCHA_HEIGHT_DP = 160f

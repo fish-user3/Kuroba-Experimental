@@ -77,6 +77,16 @@ class Chan4SiteSettings(
     )
   }
 
+  // 4chan trusts its own page more than the app, see Chan4PagePostFlow
+  val postOnSitePage by lazy {
+    KurobaBooleanSetting(
+      database = dependencies.settingsDatabase,
+      kurobaSettingInfo = this,
+      key = KurobaSettingKey.Site.Chan4.PostOnSitePage(siteDescriptor.siteName),
+      default = false
+    )
+  }
+
   val captchaType by lazy {
     KurobaEnumSetting(
       database = dependencies.settingsDatabase,

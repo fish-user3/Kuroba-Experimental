@@ -17,6 +17,7 @@ import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4.CaptchaType
 import com.github.k1rakishou.chan.core.site.sites.search.Chan4SearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.SearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.SearchResult
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostSolution
 import com.github.k1rakishou.common.ModularResult
 import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.model.data.board.ChanBoard
@@ -35,6 +36,8 @@ import okhttp3.Request
 class Chan4Actions(
   private val chan4: Chan4
 ) : SiteActions {
+  private val pagePostFlow = Chan4PagePostFlow(chan4)
+
   private val chan4Settings: Chan4SiteSettings
     get() = chan4.settings
 
@@ -78,6 +81,11 @@ class Chan4Actions(
   }
 
   override suspend fun post(replyChanDescriptor: ChanDescriptor, replyMode: ReplyMode): Flow<SiteActions.PostResult> {
+    val solution = chan4.replyManager.readReply(replyChanDescriptor) { reply -> reply.captchaSolution }
+    if (SitePostSolution.isPostedOnSitePage(solution)) {
+      return flowOf(SitePostSolution.toPostResult(solution, replyChanDescriptor))
+    }
+
     val replyCall = Chan4ReplyCall(
       site = chan4,
       replyChanDescriptor = replyChanDescriptor,
@@ -129,6 +137,10 @@ class Chan4Actions(
 
   @Suppress("WHEN_ENUM_CAN_BE_NULL_IN_JAVA")
   override fun postAuthenticate(): SiteAuthentication {
+    if (chan4Settings.postOnSitePage.readBlocking() && !isLoggedIn()) {
+      return SiteAuthentication.customCaptcha(SiteAuthentication.CustomCaptcha.FlowCaptcha(pagePostFlow))
+    }
+
     return when (chan4Settings.captchaType.readBlocking()) {
       CaptchaType.CHAN4_CAPTCHA -> SiteAuthentication.endpointBased()
     }

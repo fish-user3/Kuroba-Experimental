@@ -115,6 +115,15 @@ internal class SitePostFormView(
     return true
   }
 
+  val isTextEntered: Boolean
+    get() = !input.text.isNullOrBlank()
+
+  val imageWidth: Int
+    get() = image?.width ?: 0
+
+  val imageHeight: Int
+    get() = image?.height ?: 0
+
   private fun decodeImage(base64Image: String): Bitmap? {
     return try {
       val bytes = Base64.decode(base64Image, Base64.DEFAULT)

@@ -2,10 +2,12 @@ package com.github.k1rakishou.chan.core.site.sites
 
 import android.app.Application
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostDraft
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostForm
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
+import com.github.k1rakishou.chan.ui.captcha.flow.ImageCaptcha
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanSiteReport
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.Jsoup
@@ -17,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -94,6 +97,52 @@ class VichanPostFormTest {
       mapOf("h-captcha-response" to "token"),
       VichanFormActions.captchaParameters(CaptchaSolution.ChallengeWithSolution("h-captcha-response", "", "token"))
     )
+  }
+
+  // The same elements as on soyjak.st
+  private fun imageCaptcha(endpoint: String) = parse(
+    """<tr class="mccaptcha-container" data-check-required hidden><td>
+      <input type="text" name="captcha_text"><input type="hidden" name="x"><input type="hidden" name="y">
+      <input type="hidden" name="guid"><script src="/js/load-captcha.js" data-endpoint="$endpoint"></script></td></tr>"""
+  )
+
+  @Test
+  fun `image captcha of soyjak st`() {
+    val form = imageCaptcha("/inc/mccaptcha/entrypoint.php?mode=check")
+    val captcha = form.captcha as VichanPostForm.Captcha.Image
+    assertEquals("https://soyjak.st/inc/mccaptcha/entrypoint.php?mode=check", captcha.checkUrl.toString())
+    assertEquals("https://soyjak.st/inc/mccaptcha/entrypoint.php?mode=captcha", captcha.captchaUrl.toString())
+    assertEquals(setOf("hash", "antibot", "post"), form.antispamFields.keys)
+
+    // They get the cookies of the site
+    listOf("https://evil.example/", "//evil.example/", "http://soyjak.st/", "https://soyjak.st:8443/")
+      .forEach { endpoint -> assertThrows(IOException::class.java) { imageCaptcha(endpoint) } }
+  }
+
+  @Test
+  fun `parameters of a post`() {
+    val form = imageCaptcha("/check")
+    val draft = VichanPostDraft(embedUrl = "https://youtu.be/a", threadOptions = setOf("show_ids"))
+    val withoutCaptcha = VichanFormActions.postParameters(form, null, draft, isNewThread = false)
+    assertEquals("1", withoutCaptcha["json_response"])
+    assertEquals("abc", withoutCaptcha["hash"])
+    assertEquals("https://youtu.be/a", withoutCaptcha["embed"])
+    assertEquals("", withoutCaptcha["guid"])
+    assertFalse("show_ids" in withoutCaptcha)
+
+    val solution = VichanFormActions.imageCaptchaSolution("a,b", ImageCaptcha.Answer("text", 3, 4))
+    val withCaptcha = VichanFormActions.postParameters(form, solution, draft, isNewThread = true)
+    assertEquals(
+      mapOf("captcha_text" to "text", "x" to "3", "y" to "4", "guid" to "a,b"),
+      withCaptcha.filterKeys { name -> name in setOf("captcha_text", "x", "y", "guid") }
+    )
+    assertEquals("on", withCaptcha["show_ids"])
+  }
+
+  @Test
+  fun `cookies of cloudflare are not mixed up`() {
+    assertEquals("a=1; b=2=3", VichanFormActions.siteCookies("a=1; cf_clearance=x; __cf_bm=y; b=2=3; broken; c=\u3042"))
+    assertEquals("", VichanFormActions.siteCookies(null))
   }
 
   @Test

@@ -71,8 +71,7 @@ class SoyjakSt : BaseVichanSite(
   override val api: SiteApi by lazy { SoyjakStApi(this) }
   val postDrafts = VichanPostDrafts()
   override val actions: SiteActions by lazy {
-    // The captcha of the site is its own and changes often, and CloudFlare may want to check the browser when posting
-    VichanFormActions(this, postsOnSitePage = true, postDrafts = postDrafts)
+    VichanFormActions(this, postDrafts)
   }
 
   // The real limits are unknown, the site will complain if there is too much

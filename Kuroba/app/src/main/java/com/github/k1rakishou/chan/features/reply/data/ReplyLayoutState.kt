@@ -1122,10 +1122,10 @@ class ReplyLayoutState(
 
     val authentication = site.actions.postAuthenticate()
     val siteDoesNotRequireAuthentication = authentication.type == SiteAuthentication.Type.NONE
-    val postsOnSitePage = (authentication.customCaptcha as? SiteAuthentication.CustomCaptcha.FlowCaptcha)
-      ?.flow?.postsOnSitePage == true
+    val onlyWhenSending = (authentication.customCaptcha as? SiteAuthentication.CustomCaptcha.FlowCaptcha)
+      ?.flow?.onlyWhenSending == true
 
-    if (siteDoesNotRequireAuthentication || postsOnSitePage) {
+    if (siteDoesNotRequireAuthentication || onlyWhenSending) {
       _displayCaptchaPresolveButton.value = false
       return
     }
@@ -1354,25 +1354,41 @@ class ReplyLayoutState(
     }
 
     // Clearing the cookies would only make it worse when the ip range is blocked: a new session is trusted even less.
-    val canVerifyEmail = banInfo == ReplyResponse.BanInfo.IpRangeBlocked && chanDescriptor.siteDescriptor().is4chan()
+    val canPostOnSitePage = banInfo == ReplyResponse.BanInfo.IpRangeBlocked && chanDescriptor.siteDescriptor().is4chan()
 
     showBannedDialog(
       title = title,
       message = message,
-      neutralButtonText = if (canVerifyEmail) {
-        appResources.string(R.string.reply_layout_ban_dialog_verify_email)
+      neutralButtonText = if (canPostOnSitePage) {
+        appResources.string(R.string.reply_layout_ban_dialog_post_on_page)
       } else {
         appResources.string(R.string.reply_layout_ban_dialog_clear_cookies)
       },
       neutralButton = {
-        if (canVerifyEmail) {
-          callbacks.openUrl(Chan4.SIGN_IN_URL)
+        if (canPostOnSitePage) {
+          coroutineScope.launch(Dispatchers.Main) { postOnSitePage() }
         } else {
           clearPostingCookies.perform(chanDescriptor.siteDescriptor())
         }
       },
       positiveButton = {},
       onDismissListener = null
+    )
+  }
+
+  /**
+   * All following posts are sent like that too, it can be turned off in the settings of the site
+   * */
+  private suspend fun postOnSitePage() {
+    val chan4 = siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor()) as? Chan4
+      ?: return
+
+    chan4.chan4Settings.postOnSitePage.write(true)
+    updateCaptchaButtonVisibility()
+    callbacks.showCaptcha(
+      chanDescriptor = chanDescriptor,
+      replyMode = ReplyMode.ReplyModeSolveCaptchaManually,
+      autoReply = true
     )
   }
 
@@ -1390,6 +1406,15 @@ class ReplyLayoutState(
         onPostedSuccessfully(
           prevChanDescriptor = chanDescriptor,
           replyResponse = replyResponse
+        )
+      }
+      replyResponse.requireAuthentication
+        && replyResponse.additionalResponseData != ReplyResponse.AdditionalResponseData.NoOp -> {
+        Logger.d(TAG, "onPostSendComplete(${chanDescriptor}) needs the captcha window, replyResponse: $replyResponse")
+        callbacks.showCaptcha(
+          chanDescriptor = chanDescriptor,
+          replyMode = replyMode,
+          autoReply = true
         )
       }
       replyResponse.requireAuthentication -> {
@@ -1422,6 +1447,8 @@ class ReplyLayoutState(
         }
 
         when (replyResponse.additionalResponseData) {
+          ReplyResponse.AdditionalResponseData.CaptchaNeeded,
+          ReplyResponse.AdditionalResponseData.SitePageNeeded,
           ReplyResponse.AdditionalResponseData.NoOp -> {
             onPostCompleteUnsuccessful(
               chanDescriptor = chanDescriptor,

@@ -8,10 +8,17 @@ import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
  * */
 interface CaptchaFlow {
   /**
-   * The post is sent from the page of the site, so there is nothing that can be solved in advance or skipped.
+   * The site is only asked about the captcha when sending a post, so there is nothing that can be solved in advance or
+   * skipped.
    * */
-  val postsOnSitePage: Boolean
+  val onlyWhenSending: Boolean
     get() = false
+
+  /**
+   * Is called before opening the captcha window.
+   * @return null if the window is needed
+   * */
+  suspend fun solveWithoutWindow(chanDescriptor: ChanDescriptor): CaptchaSolution? = null
 
   /**
    * Called every time the captcha window is opened. The window is closed once this returns, thrown errors are shown to
@@ -35,9 +42,24 @@ interface CaptchaUi {
   suspend fun awaitText(captchaHtml: String): String
 
   /**
+   * @return null if the user wants another captcha
+   * */
+  suspend fun awaitImageCaptcha(captcha: ImageCaptcha): ImageCaptcha.Answer?
+
+  /**
    * Shows the actual page of the site with the post form already filled and waits until the user sends the post.
    * */
   suspend fun awaitPostOnSitePage(page: SitePostPage): SitePostPage.Result
+}
+
+/**
+ * @param message is shown above the image, may be empty
+ * */
+class ImageCaptcha(val base64Image: String, val message: String) {
+  /**
+   * @param x where the image was tapped, in pixels of the image. Null if it wasn't.
+   * */
+  data class Answer(val text: String, val x: Int?, val y: Int?)
 }
 
 data class CaptchaWidget(val provider: Provider, val siteKey: String) {

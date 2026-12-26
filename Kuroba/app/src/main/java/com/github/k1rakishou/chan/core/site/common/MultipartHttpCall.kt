@@ -1,5 +1,6 @@
 package com.github.k1rakishou.chan.core.site.common
 
+import android.webkit.MimeTypeMap
 import com.github.k1rakishou.chan.core.site.http.HttpCall
 import com.github.k1rakishou.chan.core.site.http.addOriginHeader
 import com.github.k1rakishou.common.network.ProgressRequestBody.ProgressRequestListener
@@ -29,10 +30,12 @@ abstract class MultipartHttpCall(private val commonSite: CommonSite) : HttpCall(
   }
 
   fun fileParameter(name: String, filename: String, file: File): MultipartHttpCall {
+    // The same as a browser does
+    val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(filename.substringAfterLast('.', "").lowercase())
     formBuilder.addFormDataPart(
       name = name,
       filename = filename,
-      body = file.asRequestBody("application/octet-stream".toMediaType())
+      body = file.asRequestBody((mimeType ?: "application/octet-stream").toMediaType())
     )
     return this
   }

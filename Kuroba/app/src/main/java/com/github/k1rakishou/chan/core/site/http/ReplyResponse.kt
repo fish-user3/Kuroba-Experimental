@@ -149,6 +149,16 @@ class ReplyResponse {
 
   sealed class AdditionalResponseData {
     data object NoOp : AdditionalResponseData()
+
+    /**
+     * Nothing was posted. The window with the captcha is opened right away and shows the message of the site.
+     * */
+    data object CaptchaNeeded : AdditionalResponseData()
+
+    /**
+     * Nothing was posted. Same as [CaptchaNeeded] but it can only be done on the page of the site.
+     * */
+    data object SitePageNeeded : AdditionalResponseData()
   }
 
   data class RateLimitInfo(

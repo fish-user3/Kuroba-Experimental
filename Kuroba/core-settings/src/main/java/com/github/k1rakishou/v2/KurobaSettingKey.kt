@@ -195,6 +195,7 @@ sealed class KurobaSettingKey(val raw: String) {
       data class EmailVerification(val siteName: String) : Chan4(siteName, "EmailVerification")
       @Deprecated("4chan_pass cookie is now only stored in PostingCookie. Only used by AppMigration_V3_V4.")
       data class EmailVerificationCookie(val siteName: String) : Chan4(siteName, "EmailVerificationCookie")
+      data class PostOnSitePage(val siteName: String) : Chan4(siteName, "PostOnSitePage")
       data class EmailVerified(val siteName: String) : Chan4(siteName, "EmailVerified")
       data class EmailVerificationRequestCookies(val siteName: String) : Chan4(siteName, "EmailVerificationRequestCookies")
     }

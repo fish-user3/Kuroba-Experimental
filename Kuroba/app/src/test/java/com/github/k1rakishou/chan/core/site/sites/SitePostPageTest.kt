@@ -1,6 +1,5 @@
 package com.github.k1rakishou.chan.core.site.sites
 
-import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostDraft
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanThumbnailUrls
 import com.github.k1rakishou.chan.core.site.http.addOriginHeader
@@ -11,6 +10,7 @@ import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm.PostRequest
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm.SendResult
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostSolution
 import com.github.k1rakishou.common.CookieBuilder
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -42,7 +42,57 @@ class SitePostPageTest {
   }
 
   private fun page(threadNo: Long): SitePostPage {
-    return SitePostPage("https://soyjak.st/soy/".toHttpUrl(), "soy", threadNo, emptyMap(), emptyList(), false, cookies = null) {}
+    return SitePostPage(
+      url = "https://soyjak.st/soy/".toHttpUrl(),
+      form = SitePostPage.Form.Vichan,
+      boardCode = "soy",
+      threadNo = threadNo,
+      fields = emptyMap(),
+      files = emptyList(),
+      spoiler = false,
+      cookies = null
+    ) {}
+  }
+
+  private val chan4Form = SitePostPage.Form("com", "resto", null, "https://sys.4chan.org/g/post".toHttpUrl())
+
+  @Test
+  fun `page of 4chan`() {
+    val page = SitePostPage(
+      url = "https://boards.4chan.org/g/thread/12".toHttpUrl(),
+      form = chan4Form,
+      boardCode = "g",
+      threadNo = 12,
+      fields = emptyMap(),
+      files = emptyList(),
+      spoiler = false,
+      cookies = null
+    ) {}
+    assertTrue(page.onlyOnPage)
+    assertTrue(page.isPostRequest("https://sys.4chan.org/g/post".toHttpUrl()))
+    assertFalse(page.isPostRequest("https://sys.4chan.org/captcha?board=g".toHttpUrl()))
+    assertFalse(page.isPostRequest("https://evil.example/g/post".toHttpUrl()))
+    assertTrue(page.isAnswerPage("https://sys.4chan.org/g/post".toHttpUrl()))
+    assertFalse(page.isAnswerPage("http://sys.4chan.org/g/post".toHttpUrl()))
+    assertFalse(page.isSitePage("https://sys.4chan.org/g/post".toHttpUrl()))
+    assertFalse(page(12).isAnswerPage("https://sys.4chan.org/g/post".toHttpUrl()))
+    assertTrue(page(12).isPostRequest("https://soyjak.st/post.php".toHttpUrl()))
+  }
+
+  @Test
+  fun `answer of 4chan`() {
+    assertEquals(
+      SitePostPage.Answer.Posted(SitePostPage.Result(12, 34)),
+      SitePostPage.parseAnswer("""{"thread":"12","no":"34"}""")
+    )
+    // New thread
+    assertEquals(
+      SitePostPage.Answer.Posted(SitePostPage.Result(34, 34)),
+      SitePostPage.parseAnswer("""{"thread":"0","no":"34"}""")
+    )
+    assertEquals(SitePostPage.Answer.Error("Flood"), SitePostPage.parseAnswer("""{"error":"Flood"}"""))
+    listOf(null, "null", "", "[", "[]", """{"error":""}""", """{"thread":{},"no":[]}""", """{"thread":"0","no":"0"}""")
+      .forEach { json -> assertEquals(SitePostPage.Answer.Unknown, SitePostPage.parseAnswer(json)) }
   }
 
   @Test
@@ -51,9 +101,9 @@ class SitePostPageTest {
     val second = ChanDescriptor.ThreadDescriptor.create("Soyjak.st", "soy", 13)
     val solution = CaptchaSolution.ChallengeWithSolution("posted_on_site_page", first.toString(), "12/34")
 
-    assertEquals(SitePostPage.Result(12, 34), VichanFormActions.postedOnSitePage(solution, first))
-    assertNull(VichanFormActions.postedOnSitePage(solution, second))
-    assertFalse(VichanFormActions.isPostedOnSitePage(CaptchaSolution.SimpleTokenSolution("a")))
+    assertEquals(SitePostPage.Result(12, 34), SitePostSolution.parse(solution, first))
+    assertNull(SitePostSolution.parse(solution, second))
+    assertFalse(SitePostSolution.isPostedOnSitePage(CaptchaSolution.SimpleTokenSolution("a")))
   }
 
   @Test
@@ -67,6 +117,15 @@ class SitePostPageTest {
     assertFalse(script.contains("\"});alert(1)") && !script.contains("\\\"});alert(1)"))
     assertFalse(script.contains("</script>"))
     assertFalse(script.contains("\u2028"))
+  }
+
+  @Test
+  fun `the button is only clicked again when nothing was sent`() {
+    assertEquals(SitePostForm.ClickResult.NotSent, SitePostForm.parseClickResult("\"not_sent\""))
+    assertEquals(SitePostForm.ClickResult.Blocked, SitePostForm.parseClickResult("\"blocked\""))
+    listOf("\"sent\"", "null", null, "").forEach { json ->
+      assertEquals(SitePostForm.ClickResult.Sent, SitePostForm.parseClickResult(json))
+    }
   }
 
   @Test

@@ -1,10 +1,14 @@
 package com.github.k1rakishou.chan.ui.captcha.flow
 
+import com.github.k1rakishou.chan.core.manager.ReplyManager
+import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import okhttp3.HttpUrl
 import java.io.File
 
 /**
+ * @param form how the post form of the page looks like
  * @param fields values for the inputs of the post form
  * @param formActions parts of the form that have to be opened
  * @param cookies are only added when WebView doesn't have a CloudFlare cookie of its own
@@ -12,6 +16,7 @@ import java.io.File
  * */
 class SitePostPage(
   val url: HttpUrl,
+  val form: Form,
   val boardCode: String,
   val threadNo: Long,
   val fields: Map<String, String>,
@@ -26,7 +31,26 @@ class SitePostPage(
    * The poll can only be filled in on the page
    * */
   val onlyOnPage: Boolean
-    get() = POLL_ACTION in formActions
+    get() = POLL_ACTION in formActions || form.url != null
+
+  /**
+   * @param text name of the text field
+   * @param thread name of the field with the number of the thread
+   * @param board name of the field with the board, null if it's only in [url]
+   * @param url where the form is sent if that's not on the same host as the page. The answer is shown instead of the
+   * page then.
+   * */
+  class Form(val text: String, val thread: String, val board: String?, val url: HttpUrl?) {
+    companion object {
+      val Vichan = Form(text = "body", thread = "thread", board = "board", url = null)
+    }
+  }
+
+  sealed interface Answer {
+    data class Posted(val result: Result) : Answer
+    data class Error(val message: String) : Answer
+    data object Unknown : Answer
+  }
 
   class PostFile(val name: String, val file: File)
 
@@ -34,6 +58,22 @@ class SitePostPage(
    * Both are 0 when not known
    * */
   data class Result(val threadNo: Long, val postNo: Long)
+
+  fun isSitePage(otherUrl: HttpUrl): Boolean = isSameOrigin(otherUrl, url)
+
+  fun isAnswerPage(otherUrl: HttpUrl): Boolean = form.url != null && isSameOrigin(otherUrl, form.url)
+
+  fun isPostRequest(otherUrl: HttpUrl): Boolean {
+    if (form.url != null) {
+      return isAnswerPage(otherUrl) && otherUrl.encodedPath == form.url.encodedPath
+    }
+
+    return isSitePage(otherUrl) && otherUrl.encodedPath.endsWith("/post.php")
+  }
+
+  private fun isSameOrigin(first: HttpUrl, second: HttpUrl): Boolean {
+    return first.scheme == second.scheme && first.host == second.host && first.port == second.port
+  }
 
   /**
    * Vichan redirects to the new post after posting: "/soy/thread/123.html#456"
@@ -46,11 +86,75 @@ class SitePostPage(
     val postedThreadNo = POSTED_URL_REGEX.find(url.encodedPath)?.groupValues?.get(1)?.toLongOrNull()
       ?.takeIf { no -> no > 0L && (threadNo <= 0L || threadNo == no) }
       ?: return null
-    return Result(postedThreadNo, url.fragment?.toLongOrNull() ?: 0L)
+    return Result(postedThreadNo, url.fragment?.removePrefix("p")?.toLongOrNull() ?: 0L)
   }
 
   companion object {
     const val POLL_ACTION = "upload-poll"
+
+    /**
+     * Takes everything that the user has attached to the post
+     * */
+    suspend fun create(
+      url: HttpUrl,
+      form: Form,
+      chanDescriptor: ChanDescriptor,
+      fields: Map<String, String>,
+      replyManager: ReplyManager,
+      formActions: List<String> = emptyList(),
+      checkboxes: Set<String> = emptySet(),
+      cookies: String? = null,
+      onCookies: (String) -> Unit = {}
+    ): SitePostPage {
+      val files = replyManager.getSelectedFilesOrdered()
+        .map { replyFile -> replyFile to replyFile.getReplyFileMeta().unwrap() }
+        // Those belong to another post that is being sent
+        .filter { (_, meta) -> meta.fileTakenBy?.let { takenBy -> takenBy.chanDescriptor() == chanDescriptor } ?: true }
+
+      return SitePostPage(
+        url = url,
+        form = form,
+        boardCode = chanDescriptor.boardCode(),
+        threadNo = (chanDescriptor as? ChanDescriptor.ThreadDescriptor)?.threadNo ?: 0L,
+        fields = fields.filterValues { value -> value.isNotEmpty() },
+        files = files.map { (replyFile, meta) -> PostFile(meta.fileName, replyFile.fileOnDisk) },
+        spoiler = files.any { (_, meta) -> meta.spoiler },
+        formActions = formActions,
+        checkboxes = checkboxes,
+        cookies = cookies,
+        onCookies = onCookies
+      )
+    }
+
+    // "<!-- thread:1,no:2 -->" of 4chan, "no" is 0 for some new threads. Otherwise there is an error.
+    const val ANSWER_SCRIPT = """
+(function() {
+  var posted = /<!-- thread:(\d+),no:(\d+) -->/.exec(document.documentElement.innerHTML);
+  if (posted) { return { thread: posted[1], no: posted[2] }; }
+  var error = document.querySelector('#errmsg');
+  return { error: error ? error.textContent.slice(0, 1000) : '' };
+})();
+"""
+
+    /**
+     * @param json is made by the page, so there can be anything in it
+     * */
+    fun parseAnswer(json: String?): Answer {
+      val answer = try {
+        json?.let { JsonParser.parseString(it) }?.takeIf { element -> element.isJsonObject }?.asJsonObject
+      } catch (ignored: RuntimeException) {
+        null
+      }
+
+      fun text(name: String) = answer?.get(name)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+      val threadNo = text("thread").toLongOrNull() ?: 0L
+      val postNo = text("no").toLongOrNull() ?: 0L
+      if (postNo > 0L || threadNo > 0L) {
+        return Answer.Posted(Result(threadNo.takeIf { it > 0L } ?: postNo, postNo.takeIf { it > 0L } ?: threadNo))
+      }
+
+      return text("error").takeIf { it.isNotBlank() }?.let { error -> Answer.Error(error) } ?: Answer.Unknown
+    }
     private const val MAX_FILE_NAME_BYTES = 200
     private const val MAX_EXTENSION_LENGTH = 10
     private val POSTED_URL_REGEX = Regex("/(?:res|thread)/(\\d+)[^/]*$")
@@ -66,6 +170,7 @@ class SitePostPage(
       html.kuroba-form-only .kuroba-hidden { display: none !important; }
       html.kuroba-form-only body { margin: 0 !important; padding: 4px !important; }
       html.kuroba-form-only .kuroba-form { width: 100% !important; margin: 0 !important; text-align: left; }
+      html.kuroba-form-only .kuroba-form #postForm { display: table !important; }
       html.kuroba-form-only .kuroba-form table { width: 100% !important; margin: 0 !important; border-spacing: 0 !important; }
       html.kuroba-form-only .kuroba-form th:not(.kuroba-hidden),
       html.kuroba-form-only .kuroba-form td:not(.kuroba-hidden) {
@@ -77,7 +182,10 @@ class SitePostPage(
       }
       html.kuroba-form-only .kuroba-form input[type="submit"], html.kuroba-form-only .kuroba-form input[type="file"],
       html.kuroba-form-only .kuroba-form button { min-height: 44px; }
-      html.kuroba-form-only .kuroba-form textarea[name="body"] { width: 100% !important; height: 96px !important; }
+      html.kuroba-form-only .kuroba-form .passNotice { display: none !important; }
+      html.kuroba-form-only .kuroba-form textarea[name="body"], html.kuroba-form-only .kuroba-form textarea[name="com"]
+        width: 100% !important; height: 96px !important;
+      }
     """.trimIndent()
 
     /**
@@ -98,13 +206,15 @@ class SitePostPage(
       boardCode: String,
       threadNo: Long,
       formActions: List<String> = emptyList(),
-      checkboxes: Set<String> = emptySet()
+      checkboxes: Set<String> = emptySet(),
+      form: Form = Form.Vichan
     ): String {
       // Gson escapes everything that could end the string or the script
       return """
-(function(fields, spoiler, hasFiles, board, thread, actions, checkboxes, css) {
+(function(fields, spoiler, hasFiles, board, thread, actions, checkboxes, css, names) {
   if (window.__kurobaFilled) { return false; }
-  var body = document.querySelector('form[name="post"] textarea[name="body"], textarea[name="body"]');
+  var text = 'textarea[name="' + names.text + '"]';
+  var body = document.querySelector('form[name="post"] ' + text + ', ' + text);
   var form = body && body.form;
   if (!form) { return false; }
   // The user may have opened some other thread, the post must not end up there
@@ -112,8 +222,12 @@ class SitePostPage(
     var input = form.querySelector('input[name="' + name + '"]');
     return input ? input.value : '';
   };
-  if (hidden('board') !== board || hidden('thread') !== thread) { return false; }
+  if (names.board && hidden(names.board) !== board) { return false; }
+  if (names.url && form.action !== names.url) { return false; }
+  if (hidden(names.thread) !== thread) { return false; }
   window.__kurobaFilled = true;
+  // The form of 4chan is hidden until it's needed
+  if (names.url && window.showPostForm) { window.showPostForm(); }
   actions.forEach(function(action) {
     var link = form.querySelector('[data-action="' + action + '"]');
     if (link) { link.click(); }
@@ -123,8 +237,10 @@ class SitePostPage(
     if (checkbox && !checkbox.checked) { checkbox.click(); }
   });
   Object.keys(fields).forEach(function(name) {
-    var input = form.querySelector('input[name="' + name + '"], textarea[name="' + name + '"]');
+    var input = form.querySelector('input[name="' + name + '"], textarea[name="' + name + '"], select[name="' + name + '"]');
     if (!input) { return; }
+    var isChoice = function(option) { return option.value === fields[name]; };
+    if (input.options && !Array.prototype.some.call(input.options, isChoice)) { return; }
     input.value = fields[name];
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
@@ -137,7 +253,7 @@ class SitePostPage(
   if (window.jQuery) { window.jQuery(document).on('ajax_after_post', function(event, response) { onPosted(response); }); }
   var captcha = '[class*="captcha" i], [id*="captcha" i], input[name*="captcha" i]:not([type="hidden"]), ' +
     '[class*="challenge" i], [id*="challenge" i], [class*="turnstile" i]';
-  var send = 'input[type="submit"], button[type="submit"]';
+  var send = 'input[type="submit"], button[type="submit"], #postFormError';
   var files = hasFiles ? ', input[type="file"], .dropzone, .file-thumbs' : '';
   if (actions.length) { files += actions.map(function(action) { return ', #' + action.replace('-', '_'); }).join(''); }
   // The rest of the form is only needed when there is something that we don't know about
@@ -171,7 +287,8 @@ class SitePostPage(
   window.scrollTo(0, 0);
   return true;
 })(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(boardCode)}, "${threadNo.takeIf { it > 0L } ?: ""}",
-  ${gson.toJson(formActions)}, ${gson.toJson(checkboxes)}, ${gson.toJson(FORM_ONLY_CSS)});
+  ${gson.toJson(formActions)}, ${gson.toJson(checkboxes)}, ${gson.toJson(FORM_ONLY_CSS)},
+  ${gson.toJson(mapOf("text" to form.text, "thread" to form.thread, "board" to form.board, "url" to form.url?.toString()))});
       """.trim()
     }
 

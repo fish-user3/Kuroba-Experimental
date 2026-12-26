@@ -60,6 +60,8 @@ sealed interface SitePostForm {
     data class Unknown(val message: String?) : SendResult
   }
 
+  enum class ClickResult { Sent, NotSent, Blocked }
+
   companion object {
     const val MAX_IMAGE_SIDE = 1200
     private const val MAX_HINT_LENGTH = 200
@@ -75,12 +77,19 @@ sealed interface SitePostForm {
     const val STATE_SCRIPT = """
 (function() {
   function visible(element) { return !!element && element.getClientRects().length > 0; }
+  // CloudFlare adds tiny or invisible frames that nobody has to do anything with
+  function anyFrameVisible(selector) {
+    return Array.prototype.some.call(document.querySelectorAll(selector), function(frame) {
+      var rect = frame.getBoundingClientRect();
+      return rect.width > 30 && rect.height > 30 && getComputedStyle(frame).visibility !== 'hidden';
+    });
+  }
   function anyVisible(selector) { return Array.prototype.some.call(document.querySelectorAll(selector), visible); }
   var form = document.querySelector('.kuroba-form');
   if (!form) { return { state: 'not_loaded' }; }
   var token = form.querySelector('[name="cf-turnstile-response"]');
   if (anyVisible('.turnstile-verification') && !(token && token.value)) { return { state: 'page' }; }
-  if (anyVisible('iframe[src*="captcha"], iframe[src*="challenge"]') && !(token && token.value)) { return { state: 'page' }; }
+  if (anyFrameVisible('iframe[src*="captcha"], iframe[src*="challenge"]') && !(token && token.value)) { return { state: 'page' }; }
   var box = form.querySelector('.mccaptcha-container');
   if (!box) { return { state: anyVisible('[class*="captcha" i], [id*="captcha" i]') ? 'page' : 'no_captcha' }; }
   if (!visible(box)) { return { state: 'no_captcha' }; }
@@ -200,6 +209,19 @@ sealed interface SitePostForm {
 """
 
     /**
+     * Doesn't change anything on the page. The result is "sent", "blocked" (there is a message of the site) or "not_sent".
+     * */
+    const val CLICK_RESULT_SCRIPT = """
+(function() {
+  var request = (window.__kurobaPost || {}).request;
+  // Another page was opened
+  if (!request || request !== 'not_sent') { return 'sent'; }
+  var message = document.querySelector('#alert_message');
+  return message && message.getClientRects().length ? 'blocked' : 'not_sent';
+})();
+"""
+
+    /**
      * Vichan has its own window instead of the one of the browser. It's closed and the text of it is returned.
      * */
     const val TAKE_SEND_STATE_SCRIPT = """
@@ -308,6 +330,17 @@ sealed interface SitePostForm {
         PostRequest.NotSent -> {
           if (message != null && stateTime >= MESSAGE_WAIT_TIME_MS) SendResult.Failed(message) else SendResult.Waiting
         }
+      }
+    }
+
+    /**
+     * It must not be clicked again unless it's certain that nothing was sent
+     * */
+    fun parseClickResult(json: String?): ClickResult {
+      return when (json?.trim('"')) {
+        "not_sent" -> ClickResult.NotSent
+        "blocked" -> ClickResult.Blocked
+        else -> ClickResult.Sent
       }
     }
 

@@ -1,8 +1,12 @@
 package com.github.k1rakishou.chan.core.site.common.vichan
 
+import android.os.SystemClock
+import android.webkit.CookieManager
+import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.base.okhttp.interceptor.CloudFlareInterceptor
 import com.github.k1rakishou.chan.core.site.SiteActions
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
+import com.github.k1rakishou.chan.core.site.SiteRequestModifier
 import com.github.k1rakishou.chan.core.site.common.CommonSite
 import com.github.k1rakishou.chan.core.site.common.MultipartHttpCall
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
@@ -12,10 +16,17 @@ import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaFlow
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaUi
 import com.github.k1rakishou.chan.ui.captcha.flow.CaptchaWidget
+import com.github.k1rakishou.chan.ui.captcha.flow.ImageCaptcha
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostSolution
+import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.common.CookieBuilder
 import com.github.k1rakishou.common.ModularResult
+import com.github.k1rakishou.common.addOrReplaceCookieHeader
+import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.common.suspendCall
+import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.v2.parameters.ReplyMode
 import com.google.gson.JsonObject
@@ -23,6 +34,7 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -30,38 +42,82 @@ import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.Jsoup
 import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * [VichanActions] for sites that may have a captcha: looks at the actual post form of the site to find out which one.
+ * The page of the site is only opened when the post can't be sent without it, for example when CloudFlare wants to check
+ * the browser.
  * */
 open class VichanFormActions(
   site: CommonSite,
-  private val postsOnSitePage: Boolean = false,
-  private val postDrafts: VichanPostDrafts? = null
+  private val postDrafts: VichanPostDrafts
 ) : VichanActions(site) {
   private val captchaFlow = VichanCaptchaFlow()
 
+  // The antispam fields are for one post
+  private val loadedForms = ConcurrentHashMap<ChanDescriptor, LoadedForm>()
+
+  // What the site has said about posts that were not accepted because of the captcha
+  private val captchaRequests = ConcurrentHashMap<ChanDescriptor, CaptchaRequest>()
+
+  // Posts that the site could have received
+  private val postsBeingSent = ConcurrentHashMap.newKeySet<ChanDescriptor>()
+
   override suspend fun post(replyChanDescriptor: ChanDescriptor, replyMode: ReplyMode): Flow<SiteActions.PostResult> {
     val solution = site.replyManager.readReply(replyChanDescriptor) { reply -> reply.captchaSolution }
-      ?.takeIf { solution -> isPostedOnSitePage(solution) }
-      ?: return super.post(replyChanDescriptor, replyMode)
-
-    // Solutions are shared by the whole site
-    val result = postedOnSitePage(solution, replyChanDescriptor)
-    if (result == null) {
-      return flowOf(SiteActions.PostResult.PostError(IOException("This post was not sent yet, try again")))
+    if (SitePostSolution.isPostedOnSitePage(solution)) {
+      val postResult = SitePostSolution.toPostResult(solution, replyChanDescriptor)
+      if (postResult is SiteActions.PostResult.PostComplete) {
+        postDrafts.onPosted(replyChanDescriptor)
+      }
+      return flowOf(postResult)
     }
 
-    // Already sent by the user
-    val replyResponse = ReplyResponse()
-    replyResponse.siteDescriptor = replyChanDescriptor.siteDescriptor()
-    replyResponse.boardCode = replyChanDescriptor.boardCode()
-    replyResponse.threadNo = result.threadNo
-    replyResponse.postNo = result.postNo
-    replyResponse.pendingApproval = result.threadNo <= 0L
-    replyResponse.posted = true
-    postDrafts?.onPosted(replyChanDescriptor)
-    return flowOf(SiteActions.PostResult.PostComplete(replyResponse))
+    postsBeingSent.remove(replyChanDescriptor)
+    return super.post(replyChanDescriptor, replyMode)
+      .map { postResult -> onPostResult(replyChanDescriptor, postResult) }
+  }
+
+  private fun onPostResult(
+    chanDescriptor: ChanDescriptor,
+    postResult: SiteActions.PostResult
+  ): SiteActions.PostResult {
+    when (postResult) {
+      is SiteActions.PostResult.UploadingProgress -> return postResult
+      is SiteActions.PostResult.PostError -> {
+        val wasSent = postsBeingSent.remove(chanDescriptor)
+        val error = postResult.error
+        if (!wasSent || error !is IOException || error is UnknownHostException || error is ConnectException) {
+          return postResult
+        }
+
+        // It must not be sent again without the user knowing
+        val message = getString(R.string.flow_captcha_no_answer) + "\n\n" + error.errorMessageOrClassName()
+        return SiteActions.PostResult.PostError(IOException(message, error))
+      }
+      is SiteActions.PostResult.PostComplete -> {
+        postsBeingSent.remove(chanDescriptor)
+
+        val replyResponse = postResult.replyResponse
+        if (replyResponse.posted) {
+          postDrafts.onPosted(chanDescriptor)
+        } else if (replyResponse.requireAuthentication) {
+          if (replyResponse.additionalResponseData == ReplyResponse.AdditionalResponseData.NoOp) {
+            replyResponse.additionalResponseData = ReplyResponse.AdditionalResponseData.CaptchaNeeded
+          }
+          captchaRequests[chanDescriptor] = CaptchaRequest(
+            message = replyResponse.errorMessageShort?.toString().orEmpty(),
+            onSitePage = replyResponse.additionalResponseData == ReplyResponse.AdditionalResponseData.SitePageNeeded
+          )
+        }
+
+        return postResult
+      }
+    }
   }
 
   // handlePost() only needs to know where the site redirects to
@@ -81,13 +137,11 @@ open class VichanFormActions(
         replyResponse.threadNo = replyChanDescriptor.threadNo
       }
 
-      loadPostForm(replyChanDescriptor).antispamFields.forEach { (name, value) -> call.parameter(name, value) }
-      call.parameter("json_response", "1")
-
+      val form = takePostForm(replyChanDescriptor)
       val solution = site.replyManager.readReply(replyChanDescriptor) { reply -> reply.captchaSolution }
-      if (solution is CaptchaSolution.ChallengeWithSolution) {
-        captchaParameters(solution).forEach { (name, value) -> call.parameter(name, value) }
-      }
+      val draft = postDrafts.get(replyChanDescriptor).value
+      postParameters(form, solution, draft, isNewThread = replyChanDescriptor is ChanDescriptor.CatalogDescriptor)
+        .forEach { (name, value) -> call.parameter(name, value) }
     }
   }
 
@@ -120,10 +174,28 @@ open class VichanFormActions(
           call.parameter("spoiler", "on")
         }
       }
+
+      postsBeingSent += replyChanDescriptor
     }
   }
 
+  override fun modifyPostRequest(replyChanDescriptor: ChanDescriptor, requestBuilder: Request.Builder) {
+    val pageUrl = pageUrl(replyChanDescriptor)
+    // The url of the board is redirected to the one with the slash
+    val referer = if (replyChanDescriptor is ChanDescriptor.CatalogDescriptor) "$pageUrl/" else pageUrl.toString()
+    requestBuilder.header("Referer", referer)
+    setupRequest(pageUrl, requestBuilder)
+  }
+
   override fun handlePost(replyResponse: ReplyResponse, response: Response, result: String) {
+    keepCookies(response)
+
+    if (isCheckedByCloudFlare(response) || response.code == HTTP_CAPTCHA_PAGE_NEEDED) {
+      replyResponse.requireAuthentication = true
+      replyResponse.additionalResponseData = ReplyResponse.AdditionalResponseData.SitePageNeeded
+      return
+    }
+
     val requestUrl = response.request.url
     val redirectUrl = response.header("Location")
       ?.let { location -> requestUrl.resolve(location) }
@@ -132,23 +204,36 @@ open class VichanFormActions(
     parseReplyResponse(redirectUrl ?: requestUrl, result, replyResponse)
   }
 
-  private suspend fun loadPostForm(chanDescriptor: ChanDescriptor): VichanPostForm {
-    val url = requireNotNull(site.urlHandler.desktopUrl(chanDescriptor, null, null)).toHttpUrl()
-    return withContext(Dispatchers.IO) { VichanPostForm.parse(load(url), url) }
+  private fun pageUrl(chanDescriptor: ChanDescriptor): HttpUrl {
+    return requireNotNull(site.urlHandler.desktopUrl(chanDescriptor, null, null)).toHttpUrl()
+  }
+
+  /**
+   * It's loaded once for every post, just like in a browser
+   * */
+  private suspend fun getPostForm(chanDescriptor: ChanDescriptor): VichanPostForm {
+    loadedForms[chanDescriptor]
+      ?.takeIf { loaded -> SystemClock.elapsedRealtime() - loaded.time < FORM_LIFETIME_MS }
+      ?.let { loaded -> return loaded.form }
+
+    val url = pageUrl(chanDescriptor)
+    val form = withContext(Dispatchers.IO) { VichanPostForm.parse(load(url), url) }
+    loadedForms[chanDescriptor] = LoadedForm(form, SystemClock.elapsedRealtime())
+    return form
+  }
+
+  private suspend fun takePostForm(chanDescriptor: ChanDescriptor): VichanPostForm {
+    return getPostForm(chanDescriptor).also { loadedForms.remove(chanDescriptor) }
   }
 
   private suspend fun load(url: HttpUrl): String {
     return withContext(Dispatchers.IO) {
-      val okHttpClient = site.proxiedOkHttpClient.okHttpClient().withoutRedirects()
       var currentUrl = url
 
       repeat(MAX_REDIRECTS) {
-        val requestBuilder = Request.Builder().url(currentUrl)
-        site.requestModifier.modifyGenericRequest(site, requestBuilder)
-
-        okHttpClient.suspendCall(requestBuilder.build()).use { response ->
+        request(currentUrl).use { response ->
           if (response.isSuccessful) {
-            return@withContext response.limitedBodyString()
+            return@withContext response.limitedBodyString(MAX_PAGE_SIZE)
           }
 
           // The cookies must not end up on some other host
@@ -164,13 +249,75 @@ open class VichanFormActions(
     }
   }
 
+  /**
+   * @throws SitePageNeededException if CloudFlare wants to check the browser
+   * */
+  private suspend fun request(url: HttpUrl): Response {
+    val requestBuilder = Request.Builder().url(url)
+    site.requestModifier.modifyGenericRequest(site, requestBuilder)
+    setupRequest(url, requestBuilder)
+
+    val response = site.proxiedOkHttpClient.okHttpClient().withoutRedirects().suspendCall(requestBuilder.build())
+    keepCookies(response)
+    if (isCheckedByCloudFlare(response)) {
+      response.close()
+      throw SitePageNeededException()
+    }
+
+    return response
+  }
+
+  /**
+   * The page of the site may have been used before, so the site has to see the same visitor.
+   * The cookies of CloudFlare are managed by [SiteRequestModifier].
+   * */
+  private fun setupRequest(url: HttpUrl, requestBuilder: Request.Builder) {
+    // The check is done on the page where the post is sent, not in a window of its own
+    requestBuilder.tag(
+      CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors::class.java,
+      CloudFlareInterceptor.IgnoreCloudFlareBotDetectionErrors
+    )
+
+    val cookies = siteCookies(webViewCookies()?.getCookie(url.toString()))
+    if (cookies.isNotEmpty()) {
+      requestBuilder.addOrReplaceCookieHeader(cookies)
+    }
+  }
+
+  private fun keepCookies(response: Response) {
+    val url = response.request.url
+    if (url.host != site.currentDomain.host) {
+      return
+    }
+
+    response.headers("Set-Cookie")
+      .filter { cookie -> cookie.substringBefore('=').trim() !in CloudFlareInterceptor.EXPECTED_CLOUDFLARE_COOKIES }
+      .forEach { cookie -> webViewCookies()?.setCookie(url.toString(), cookie) }
+  }
+
+  // Throws when WebView is not installed or is being updated
+  private fun webViewCookies(): CookieManager? {
+    return try {
+      CookieManager.getInstance()
+    } catch (error: RuntimeException) {
+      Logger.e(TAG, "WebView is not available", error)
+      null
+    }
+  }
+
+  private class LoadedForm(val form: VichanPostForm, val time: Long)
+
+  private class CaptchaRequest(val message: String, val onSitePage: Boolean)
+
+  private class SitePageNeededException : IOException("CloudFlare wants to check the browser")
+
   private inner class VichanCaptchaFlow : CaptchaFlow {
-    override val postsOnSitePage: Boolean
-      get() = this@VichanFormActions.postsOnSitePage
+    override val onlyWhenSending: Boolean
+      get() = true
 
     private suspend fun postOnSitePage(chanDescriptor: ChanDescriptor, ui: CaptchaUi): CaptchaSolution {
-      val url = requireNotNull(site.urlHandler.desktopUrl(chanDescriptor, null, null)).toHttpUrl()
-      val draft = postDrafts?.get(chanDescriptor)?.value ?: VichanPostDraft()
+      val url = pageUrl(chanDescriptor)
+      val draft = postDrafts.get(chanDescriptor).value
       val fields = site.replyManager.readReply(chanDescriptor) { reply ->
         linkedMapOf(
           "name" to reply.postName,
@@ -181,31 +328,19 @@ open class VichanFormActions(
         )
       }
 
-      val files = site.replyManager.getSelectedFilesOrdered()
-        .map { replyFile -> replyFile to replyFile.getReplyFileMeta().unwrap() }
-        // Those belong to another post that is being sent
-        .filter { (_, meta) -> meta.fileTakenBy?.let { takenBy -> takenBy.chanDescriptor() == chanDescriptor } ?: true }
-
-      val result = ui.awaitPostOnSitePage(
-        SitePostPage(
-          url = url,
-          boardCode = chanDescriptor.boardCode(),
-          threadNo = (chanDescriptor as? ChanDescriptor.ThreadDescriptor)?.threadNo ?: 0L,
-          fields = fields.filterValues { value -> value.isNotEmpty() },
-          files = files.map { (replyFile, meta) -> SitePostPage.PostFile(meta.fileName, replyFile.fileOnDisk) },
-          spoiler = files.any { (_, meta) -> meta.spoiler },
-          formActions = draft.formActions,
-          checkboxes = if (chanDescriptor is ChanDescriptor.CatalogDescriptor) draft.threadOptions else emptySet(),
-          cookies = site.requestModifier.getCloudFlareCookies(url),
-          onCookies = { cookies -> storeCloudFlareCookies(url, cookies) }
-        )
+      val page = SitePostPage.create(
+        url = url,
+        form = SitePostPage.Form.Vichan,
+        chanDescriptor = chanDescriptor,
+        fields = fields,
+        replyManager = site.replyManager,
+        formActions = draft.formActions,
+        checkboxes = if (chanDescriptor is ChanDescriptor.CatalogDescriptor) draft.threadOptions else emptySet(),
+        cookies = site.requestModifier.getCloudFlareCookies(url),
+        onCookies = { cookies -> storeCloudFlareCookies(url, cookies) }
       )
 
-      return CaptchaSolution.ChallengeWithSolution(
-        uuid = POSTED_ON_SITE_PAGE,
-        challenge = chanDescriptor.toString(),
-        solution = "${result.threadNo}/${result.postNo}"
-      )
+      return SitePostSolution.create(ui.awaitPostOnSitePage(page), chanDescriptor)
     }
 
     private fun storeCloudFlareCookies(url: HttpUrl, cookies: String) {
@@ -219,14 +354,107 @@ open class VichanFormActions(
       }
     }
 
+    override suspend fun solveWithoutWindow(chanDescriptor: ChanDescriptor): CaptchaSolution? {
+      if (captchaRequests.containsKey(chanDescriptor) || postDrafts.get(chanDescriptor).value.withPoll) {
+        return null
+      }
+
+      return try {
+        val captcha = getPostForm(chanDescriptor).captcha
+        val isCaptchaNeeded = when (captcha) {
+          VichanPostForm.Captcha.None -> false
+          is VichanPostForm.Captcha.Image -> isCaptchaNeeded(captcha)
+          else -> true
+        }
+        if (isCaptchaNeeded && captcha is VichanPostForm.Captcha.Image) {
+          // Don't ask the site again when the window is opened
+          captchaRequests[chanDescriptor] = CaptchaRequest(message = "", onSitePage = false)
+        }
+
+        if (isCaptchaNeeded) null else NO_CAPTCHA
+      } catch (error: SitePageNeededException) {
+        Logger.d(TAG, "solveWithoutWindow($chanDescriptor) ${error.message}")
+        captchaRequests[chanDescriptor] = CaptchaRequest(message = "", onSitePage = true)
+        null
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        // The window tries it again and shows the error
+        Logger.e(TAG, "solveWithoutWindow($chanDescriptor) error", error)
+        null
+      }
+    }
+
     override suspend fun solve(chanDescriptor: ChanDescriptor, ui: CaptchaUi): CaptchaSolution {
-      if (postsOnSitePage) {
+      val captchaRequest = captchaRequests.remove(chanDescriptor)
+      if (captchaRequest?.onSitePage == true || postDrafts.get(chanDescriptor).value.withPoll) {
         return postOnSitePage(chanDescriptor, ui)
       }
 
-      return when (val captcha = loadPostForm(chanDescriptor).captcha) {
-        VichanPostForm.Captcha.None -> CaptchaSolution.SimpleTokenSolution("no_captcha")
+      return try {
+        solveCaptcha(chanDescriptor, captchaRequest, ui)
+      } catch (error: SitePageNeededException) {
+        Logger.d(TAG, "solve($chanDescriptor) ${error.message}")
+        postOnSitePage(chanDescriptor, ui)
+      }
+    }
+
+    private suspend fun isCaptchaNeeded(captcha: VichanPostForm.Captcha.Image): Boolean {
+      // Closing the response also uses the network
+      return withContext(Dispatchers.IO) {
+        request(captcha.checkUrl).use { response ->
+          when {
+            response.code == HTTP_UNAUTHORIZED -> true
+            response.isSuccessful -> false
+            else -> throw IOException("Bad response from the site (${response.code})")
+          }
+        }
+      }
+    }
+
+    private suspend fun solveImageCaptcha(
+      captcha: VichanPostForm.Captcha.Image,
+      siteMessage: String,
+      ui: CaptchaUi
+    ): CaptchaSolution {
+      val siteText = listOf(SitePostForm.cleanError(siteMessage), SitePostForm.cleanError(captcha.hint))
+        .filter { text -> text.isNotEmpty() }
+        .joinToString(separator = "\n")
+      // It must not look like the app wants something from the user
+      val message = if (siteText.isEmpty()) "" else getString(R.string.flow_captcha_site_says, siteText)
+
+      while (true) {
+        ui.showStatus(getString(R.string.flow_captcha_loading))
+
+        val json = withContext(Dispatchers.IO) { parseJsonObject(load(captcha.captchaUrl)) }
+        val image = json?.string("base64Image")?.substringAfter("base64,")
+        val guid = json?.string("guid")
+        if (image.isNullOrEmpty() || guid.isNullOrEmpty()) {
+          throw IOException("The site didn't send the captcha")
+        }
+
+        val answer = ui.awaitImageCaptcha(ImageCaptcha(image, message))
+          ?: continue
+        return imageCaptchaSolution(guid, answer)
+      }
+    }
+
+    private suspend fun solveCaptcha(
+      chanDescriptor: ChanDescriptor,
+      captchaRequest: CaptchaRequest?,
+      ui: CaptchaUi
+    ): CaptchaSolution {
+      return when (val captcha = getPostForm(chanDescriptor).captcha) {
+        // The site wants something that is not in the form when the post was not accepted without a captcha
+        VichanPostForm.Captcha.None -> if (captchaRequest == null) NO_CAPTCHA else postOnSitePage(chanDescriptor, ui)
         VichanPostForm.Captcha.Unsupported -> postOnSitePage(chanDescriptor, ui)
+        is VichanPostForm.Captcha.Image -> {
+          if (captchaRequest == null && !isCaptchaNeeded(captcha)) {
+            NO_CAPTCHA
+          } else {
+            solveImageCaptcha(captcha, captchaRequest?.message.orEmpty(), ui)
+          }
+        }
         is VichanPostForm.Captcha.Widget -> {
           val token = ui.awaitWidgetToken(site.currentDomain.toString(), captcha.widget)
           CaptchaSolution.ChallengeWithSolution(captcha.widget.provider.responseField, "", token)
@@ -246,33 +474,73 @@ open class VichanFormActions(
   }
 
   companion object {
+    private const val TAG = "VichanFormActions"
     private const val MAX_REDIRECTS = 3
+    private const val MAX_PAGE_SIZE = 16L * 1024 * 1024
+    private const val FORM_LIFETIME_MS = 5L * 60 * 1000
+    private const val HTTP_UNAUTHORIZED = 401
+
+    // "Please solve the captcha before posting", there is a link to another page in the message of the site
+    private const val HTTP_CAPTCHA_PAGE_NEEDED = 405
+    private const val IMAGE_CAPTCHA = "mccaptcha"
+    private val NO_CAPTCHA = CaptchaSolution.SimpleTokenSolution("no_captcha")
     private const val TEXT_CAPTCHA_FIELD = "captcha_text"
-    private const val POSTED_ON_SITE_PAGE = "posted_on_site_page"
     private val THREAD_NO_REGEX = Regex("/(?:res|thread)/(\\d+)")
     private val POST_NO_REGEX = Regex("#q?(\\d+)$")
 
-    internal fun isPostedOnSitePage(solution: CaptchaSolution): Boolean {
-      return solution is CaptchaSolution.ChallengeWithSolution && solution.uuid == POSTED_ON_SITE_PAGE
+    internal fun isCheckedByCloudFlare(response: Response): Boolean {
+      return response.header("cf-mitigated") == "challenge"
     }
 
-    internal fun postedOnSitePage(solution: CaptchaSolution, chanDescriptor: ChanDescriptor): SitePostPage.Result? {
-      if (!isPostedOnSitePage(solution)) {
-        return null
+    internal fun siteCookies(cookies: String?): String {
+      return cookies.orEmpty()
+        .split(';')
+        .map { cookie -> cookie.trim() }
+        .filter { cookie -> cookie.substringBefore('=') !in CloudFlareInterceptor.EXPECTED_CLOUDFLARE_COOKIES }
+        // okhttp refuses to send anything else
+        .filter { cookie -> cookie.contains('=') && cookie.all { char -> char in ' '..'~' } }
+        .joinToString(separator = "; ")
+    }
+
+    internal fun imageCaptchaSolution(guid: String, answer: ImageCaptcha.Answer): CaptchaSolution {
+      val challenge = listOf(answer.x ?: "", answer.y ?: "", guid).joinToString(separator = ",")
+      return CaptchaSolution.ChallengeWithSolution(IMAGE_CAPTCHA, challenge, answer.text)
+    }
+
+    /**
+     * Everything that [VichanActions.setupPost] doesn't add
+     * */
+    internal fun postParameters(
+      form: VichanPostForm,
+      solution: CaptchaSolution?,
+      draft: VichanPostDraft,
+      isNewThread: Boolean
+    ): Map<String, String> {
+      val parameters = LinkedHashMap(form.antispamFields)
+      parameters["json_response"] = "1"
+      if (draft.embedUrl.isNotEmpty()) {
+        parameters["embed"] = draft.embedUrl
+      }
+      if (isNewThread) {
+        draft.threadOptions.forEach { option -> parameters[option] = "on" }
+      }
+      if (form.captcha is VichanPostForm.Captcha.Image) {
+        // A browser sends them even if there is no captcha
+        listOf("captcha_text", "x", "y", "guid").forEach { name -> parameters[name] = "" }
+      }
+      if (solution is CaptchaSolution.ChallengeWithSolution) {
+        parameters += captchaParameters(solution)
       }
 
-      solution as CaptchaSolution.ChallengeWithSolution
-      if (solution.challenge != chanDescriptor.toString()) {
-        return null
-      }
-
-      return SitePostPage.Result(
-        threadNo = solution.solution.substringBefore('/').toLongOrNull() ?: 0L,
-        postNo = solution.solution.substringAfter('/').toLongOrNull() ?: 0L
-      )
+      return parameters
     }
 
     internal fun captchaParameters(solution: CaptchaSolution.ChallengeWithSolution): Map<String, String> {
+      if (solution.uuid == IMAGE_CAPTCHA) {
+        val (x, y, guid) = solution.challenge.split(",", limit = 3)
+        return mapOf(TEXT_CAPTCHA_FIELD to solution.solution, "x" to x, "y" to y, "guid" to guid)
+      }
+
       if (solution.uuid == TEXT_CAPTCHA_FIELD) {
         return mapOf(TEXT_CAPTCHA_FIELD to solution.solution, "captcha_cookie" to solution.challenge)
       }

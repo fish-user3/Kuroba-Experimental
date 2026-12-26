@@ -33,7 +33,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.io.IOException
@@ -55,11 +54,13 @@ internal class SitePostPageLoader(
   private var unusedFiles = listOf<Uri>()
   private var pageScope: CoroutineScope? = null
   private var attachJob: Job? = null
+  private var pageSendJob: Job? = null
 
   private var pageOnly = page.onlyOnPage
   private var filesState = if (page.files.isEmpty()) FilesState.Added else FilesState.Waiting
   private var shownImageId: String? = null
   private var sentAt = 0L
+  private var isSendClicked = false
   private var sendMessage: String? = null
   private var sendRequest = SitePostForm.PostRequest.NotSent
   private var sendStateSince = 0L
@@ -76,12 +77,58 @@ internal class SitePostPageLoader(
   @Volatile
   private var lastBackgroundPostTime = 0L
 
-  fun finish() {
-    val currentThreadNo = webView.url?.toHttpUrlOrNull()
-      ?.takeIf { url -> isSitePage(url) }
-      ?.let { url -> page.parsePostedUrl(url) }
-      ?.threadNo
-    result.complete(SitePostPage.Result(currentThreadNo ?: page.threadNo, 0L))
+  /**
+   * The page is visible, so it shows the errors by itself
+   * */
+  fun sendFromPage() {
+    if (pageSendJob?.isActive == true) {
+      return
+    }
+
+    pageSendJob = pageScope?.launch {
+      onMessage(getString(R.string.flow_captcha_sending))
+
+      repeat(MAX_PAGE_SEND_CLICKS) {
+        if (!clickSend(canClick = { true })) {
+          onMessage(getString(R.string.flow_captcha_use_button_of_page))
+          return@launch
+        }
+
+        when (awaitSentFromPage()) {
+          SitePostForm.ClickResult.Sent -> {
+            onMessage(getString(R.string.flow_captcha_send_clicked))
+            return@launch
+          }
+          SitePostForm.ClickResult.Blocked -> {
+            onMessage(getString(R.string.flow_captcha_not_sent))
+            return@launch
+          }
+          // Soyjak.st only checks the browser again when the button is clicked for the first time after a challenge
+          SitePostForm.ClickResult.NotSent -> Unit
+        }
+      }
+
+      onMessage(getString(R.string.flow_captcha_not_sent))
+    }
+  }
+
+  private suspend fun awaitSentFromPage(): SitePostForm.ClickResult {
+    val clickedAt = SystemClock.elapsedRealtime()
+
+    while (SystemClock.elapsedRealtime() - clickedAt < PAGE_SEND_WAIT_TIME_MS) {
+      delay(POLL_INTERVAL_MS)
+
+      val clickResult = SitePostForm.parseClickResult(evaluateForString(SitePostForm.CLICK_RESULT_SCRIPT))
+      // The script knows nothing about forms that are sent by opening another page
+      if (formSubmitted || clickResult == SitePostForm.ClickResult.Sent) {
+        return SitePostForm.ClickResult.Sent
+      }
+      if (clickResult == SitePostForm.ClickResult.Blocked) {
+        return clickResult
+      }
+    }
+
+    return if (isPageNeeded()) SitePostForm.ClickResult.Blocked else SitePostForm.ClickResult.NotSent
   }
 
   fun toggleWholePage() {
@@ -120,22 +167,37 @@ internal class SitePostPageLoader(
     sendMessage = null
     sendRequest = SitePostForm.PostRequest.NotSent
     sendStateSince = sentAt
+    isSendClicked = false
     siteError = null
     nativeForm.showMessage(getString(R.string.flow_captcha_sending))
 
+    val sendingSince = sentAt
     pageScope?.launch {
       val entered = captchaText == null || evaluate(SitePostForm.enterTextScript(captchaText))
-      if (!entered || !clickSend()) {
+      val clicked = entered && clickSend(canClick = { sentAt == sendingSince && !pageOnly })
+      if (sentAt != sendingSince || pageOnly) {
+        return@launch
+      }
+
+      if (clicked) {
+        isSendClicked = true
+        // Messages from before that have nothing to do with the post
+        sendMessage = null
+        sendStateSince = SystemClock.elapsedRealtime()
+      } else {
         sentAt = 0L
         usePage(getString(R.string.flow_captcha_page_needed))
       }
     }
   }
 
-  private suspend fun clickSend(): Boolean {
+  /**
+   * @param canClick is checked while waiting, the user may have opened the page in the meantime
+   * */
+  private suspend fun clickSend(canClick: () -> Boolean): Boolean {
     val startTime = SystemClock.elapsedRealtime()
 
-    while (SystemClock.elapsedRealtime() - startTime < SEND_BUTTON_WAIT_TIME_MS) {
+    while (canClick() && SystemClock.elapsedRealtime() - startTime < SEND_BUTTON_WAIT_TIME_MS) {
       val clicked = evaluateForString(SitePostForm.SEND_SCRIPT)?.trim('"')
       if (clicked != SitePostForm.SEND_BUTTON_DISABLED) {
         return clicked == "true"
@@ -233,6 +295,11 @@ internal class SitePostPageLoader(
     if (request == SitePostForm.PostRequest.NotSent && isPageNeeded()) {
       // Nothing is sent until CloudFlare has checked the browser, the page is shown because of the state of the form
       sentAt = 0L
+      return
+    }
+
+    if (!isSendClicked && request == SitePostForm.PostRequest.NotSent) {
+      // Still waiting for the button
       return
     }
 
@@ -479,11 +546,11 @@ internal class SitePostPageLoader(
   }
 
   private fun isSitePage(url: String?): Boolean {
-    return url?.toHttpUrlOrNull()?.let { isSitePage(it) } == true
+    return url?.toHttpUrlOrNull()?.let { page.isSitePage(it) } == true
   }
 
-  private fun isSitePage(url: HttpUrl): Boolean {
-    return url.scheme == page.url.scheme && url.host == page.url.host && url.port == page.url.port
+  private fun isAnswerPage(url: String?): Boolean {
+    return url?.toHttpUrlOrNull()?.let { page.isAnswerPage(it) } == true
   }
 
   private inner class SitePageClient : WebViewClient() {
@@ -498,7 +565,7 @@ internal class SitePostPageLoader(
     }
 
     private fun shouldBlock(url: String): Boolean {
-      if (isSitePage(url)) {
+      if (isSitePage(url) || isAnswerPage(url)) {
         return false
       }
 
@@ -508,8 +575,7 @@ internal class SitePostPageLoader(
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
       if (request.method.equals("POST", ignoreCase = true)
-        && request.url.host == page.url.host
-        && request.url.path?.endsWith("/post.php") == true
+        && request.url.toString().toHttpUrlOrNull()?.let { url -> page.isPostRequest(url) } == true
       ) {
         if (request.isForMainFrame) {
           formSubmitted = true
@@ -545,6 +611,10 @@ internal class SitePostPageLoader(
     }
 
     override fun onPageFinished(view: WebView, url: String) {
+      if (isAnswerPage(url)) {
+        checkAnswer(view)
+        return
+      }
       if (!isSitePage(url)) {
         return
       }
@@ -575,7 +645,8 @@ internal class SitePostPageLoader(
         boardCode = page.boardCode,
         threadNo = page.threadNo,
         formActions = page.formActions,
-        checkboxes = page.checkboxes
+        checkboxes = page.checkboxes,
+        form = page.form
       )
       view.evaluateJavascript(SitePostPage.onlyOnSite(page.url, script)) { filled ->
         if (sentByForm && filled == "true" && !pageOnly) {
@@ -585,6 +656,31 @@ internal class SitePostPageLoader(
         if (filled == "true" && page.files.isNotEmpty()) {
           attachJob?.cancel()
           attachJob = pageScope?.launch { attachFiles() }
+        }
+      }
+    }
+
+    /**
+     * Something else (like the check of CloudFlare) is left to the user, it's visible
+     * */
+    private fun checkAnswer(view: WebView) {
+      val answerUrl = page.form.url
+        ?: return
+
+      view.evaluateJavascript(SitePostPage.onlyOnSite(answerUrl, SitePostPage.ANSWER_SCRIPT)) { json ->
+        when (val answer = SitePostPage.parseAnswer(json)) {
+          is SitePostPage.Answer.Posted -> result.complete(answer.result)
+          is SitePostPage.Answer.Error -> {
+            formSubmitted = false
+            // Its messages would replace the error
+            pageSendJob?.cancel()
+            usePage(getString(R.string.flow_captcha_site_says, SitePostForm.cleanError(answer.message)))
+            // There is no form next to the error
+            if (!result.isCompleted) {
+              view.loadUrl(page.url.toString())
+            }
+          }
+          SitePostPage.Answer.Unknown -> Unit
         }
       }
     }
@@ -687,6 +783,8 @@ internal class SitePostPageLoader(
     private const val ATTACH_CHECKS = 10
     private const val POLL_INTERVAL_MS = 1000L
     private const val FORM_INTERVAL_MS = 400L
+    private const val MAX_PAGE_SEND_CLICKS = 2
+    private const val PAGE_SEND_WAIT_TIME_MS = 4_000L
     private const val SCRIPT_TIMEOUT_MS = 15_000L
     private const val PAGE_LOAD_TIME_MS = 30_000L
     private const val NO_FORM_TIME_MS = 3_000L
