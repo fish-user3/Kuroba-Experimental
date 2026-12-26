@@ -77,7 +77,7 @@ class GigglegridFlagPickerController(
         emptyList()
       }
 
-      flags = ownFlags + loadFlags()
+      flags = (ownFlags + loadFlags()).distinctBy { flag -> flag.slug }
       isLoading = false
     }
   }

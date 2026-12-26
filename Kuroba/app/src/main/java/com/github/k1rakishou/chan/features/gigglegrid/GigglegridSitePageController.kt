@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.helper.ProxyStorage
+import com.github.k1rakishou.chan.core.manager.ApplicationVisibilityListener
 import com.github.k1rakishou.chan.ui.controller.dialog.KurobaComposeDialogController
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.common.CookieBuilder
@@ -54,8 +55,17 @@ class GigglegridSitePageController(
   override val title: String = pageUrl.host
   override val closableByClickingOutside = mutableStateOf(false)
 
+  // Nobody should be listening when the user can't see the page
+  private val visibilityListener = ApplicationVisibilityListener { visibility ->
+    if (visibility.isInBackground() && webView != null) {
+      error = getString(R.string.gigglegrid_site_page_closed_in_background)
+      destroyWebView()
+    }
+  }
+
   override fun onCreate() {
     super.onCreate()
+    applicationVisibilityManager.addListener(visibilityListener)
 
     launchCatching(onError = { throwable ->
       // Some users may have no WebView installed
@@ -72,6 +82,7 @@ class GigglegridSitePageController(
 
   override fun onDestroy() {
     super.onDestroy()
+    applicationVisibilityManager.removeListener(visibilityListener)
     destroyWebView()
   }
 
@@ -146,6 +157,7 @@ class GigglegridSitePageController(
     microphoneJob?.cancel()
     microphoneRequest?.deny()
     microphoneRequest = null
+    microphoneAllowed = false
 
     webView?.let { oldWebView ->
       // Leaves the voice chat and releases the microphone
@@ -219,11 +231,18 @@ class GigglegridSitePageController(
 
     // shouldOverrideUrlLoading() is not called for POST requests and everything on Android 6
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+      microphoneAllowed = false
+
       if (url != "about:blank" && shouldBlock(url)) {
         view.stopLoading()
         // Must not be called from inside of the callback
         view.post { if (webView === view) view.loadUrl(pageUrl.toString()) }
       }
+    }
+
+    // Threads are opened by the scripts of the site without loading a new page
+    override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+      microphoneAllowed = false
     }
 
     private fun shouldBlock(url: String): Boolean {

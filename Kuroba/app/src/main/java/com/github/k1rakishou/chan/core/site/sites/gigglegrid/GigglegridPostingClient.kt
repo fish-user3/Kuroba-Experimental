@@ -122,14 +122,15 @@ class GigglegridPostingClient(
     query: Map<String, String> = emptyMap(),
     body: JsonObject? = null,
     scope: String? = null,
-    maxResponseSize: Long = MAX_API_RESPONSE_SIZE
+    maxResponseSize: Long = MAX_API_RESPONSE_SIZE,
+    withCookies: Boolean = true
   ): JsonObject {
     val url = apiUrl(path).newBuilder()
       .apply { query.forEach { (name, value) -> addQueryParameter(name, value) } }
       .build()
 
     try {
-      return request(url, body, method, maxResponseSize)
+      return request(url, body, method, maxResponseSize, withCookies)
         .also { if (scope != null && refusedScope == scope) refusedScope = null }
     } catch (error: ApiException) {
       if (error.isPassRequired && scope != null) {
@@ -200,7 +201,8 @@ class GigglegridPostingClient(
     url: HttpUrl,
     body: JsonObject? = null,
     method: String = if (body == null) "GET" else "POST",
-    maxResponseSize: Long = MAX_API_RESPONSE_SIZE
+    maxResponseSize: Long = MAX_API_RESPONSE_SIZE,
+    withCookies: Boolean = true
   ): JsonObject {
     return withContext(Dispatchers.IO) {
       val requestBuilder = Request.Builder().url(url)
@@ -218,13 +220,17 @@ class GigglegridPostingClient(
       }
 
       modifyRequest(requestBuilder)
-      addCookies(requestBuilder)
+      if (withCookies) {
+        addCookies(requestBuilder)
+      }
 
       // The cookies must not end up on some other host
       val client = okHttpClient().withoutRedirects()
 
       client.suspendCall(requestBuilder.build()).use { response ->
-        storeCookies(response)
+        if (withCookies) {
+          storeCookies(response)
+        }
 
         val json = parseJsonObject(response.limitedBodyString(maxResponseSize))
         if (!response.isSuccessful || json == null) {

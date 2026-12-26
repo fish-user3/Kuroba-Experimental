@@ -3,6 +3,7 @@ package com.github.k1rakishou.chan.core.site.sites
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanThumbnailUrls
 import com.github.k1rakishou.chan.core.site.http.addOriginHeader
+import com.github.k1rakishou.chan.features.view.media.element.UnsupportedMediaView
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
 import com.github.k1rakishou.common.CookieBuilder
@@ -57,7 +58,7 @@ class SitePostPageTest {
 
   @Test
   fun `the text of the post can't get out of the script`() {
-    val script = SitePostPage.fillFormScript(mapOf("body" to "\"});alert(1);//</script>\n\u2028"), false, false)
+    val script = SitePostPage.fillFormScript(mapOf("body" to "\"});alert(1);//</script>\n\u2028"), false, false, "soy", 1L)
     assertFalse(script.contains("\"});alert(1)") && !script.contains("\\\"});alert(1)"))
     assertFalse(script.contains("</script>"))
     assertFalse(script.contains("\u2028"))
@@ -83,5 +84,22 @@ class SitePostPageTest {
 
     val full = "https://soyjak.st/q/src/1.jpeg".toHttpUrl()
     assertEquals(listOf(full), urls.candidates(full))
+  }
+
+  @Test
+  fun `scripts only run on the site`() {
+    val script = SitePostPage.onlyOnSite("https://soyjak.st/soy".toHttpUrl(), "true")
+    assertEquals("if (location.origin === \"https://soyjak.st\") { true }", script)
+    assertTrue(SitePostPage.onlyOnSite("https://example.com:8443/".toHttpUrl(), "true").contains("\"https://example.com:8443\""))
+  }
+
+  @Test
+  fun `huge texts are cut`() {
+    assertEquals("a\nb", UnsupportedMediaView.textToShow("a\nb", "cut"))
+    assertEquals(" ", UnsupportedMediaView.textToShow("", "cut"))
+
+    val longLine = UnsupportedMediaView.textToShow("x".repeat(500_000), "cut")
+    assertTrue(longLine.endsWith("\n\ncut") && longLine.lines().all { line -> line.length <= 1000 })
+    assertTrue(UnsupportedMediaView.textToShow("\n".repeat(500_000), "cut").lines().size <= 2002)
   }
 }

@@ -200,14 +200,16 @@ class GigglegridFeatures(
     }
   }
 
+  // Reading must not tell the site who the reader is, own votes are loaded once a poll is opened
   private suspend fun loadPostExtras(chanDescriptor: ChanDescriptor): Map<Long, GigglegridPostExtras> {
     if (chanDescriptor is ChanDescriptor.ThreadDescriptor) {
-      val json = client().api("GET", threadPath(chanDescriptor), maxResponseSize = MAX_POSTS_RESPONSE_SIZE)
+      val json = client().api("GET", threadPath(chanDescriptor), maxResponseSize = MAX_POSTS_RESPONSE_SIZE, withCookies = false)
       return GigglegridPostExtras.parseThread(json)
     }
 
     val path = listOf("boards", chanDescriptor.boardCode(), "catalog")
-    return GigglegridPostExtras.parseCatalog(client().api("GET", path, maxResponseSize = MAX_POSTS_RESPONSE_SIZE))
+    val json = client().api("GET", path, maxResponseSize = MAX_POSTS_RESPONSE_SIZE, withCookies = false)
+    return GigglegridPostExtras.parseCatalog(json)
   }
 
   private fun parsePoll(postDescriptor: PostDescriptor, json: JsonObject): GigglegridPoll {

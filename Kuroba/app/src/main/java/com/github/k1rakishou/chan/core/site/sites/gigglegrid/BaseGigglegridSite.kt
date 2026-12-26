@@ -1,5 +1,7 @@
 package com.github.k1rakishou.chan.core.site.sites.gigglegrid
 
+import android.util.AndroidRuntimeException
+import android.webkit.CookieManager
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.site.SiteActions
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
@@ -20,6 +22,7 @@ import com.github.k1rakishou.chan.core.site.parser.PostParser
 import com.github.k1rakishou.chan.core.site.parser.SiteApi
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.common.errorMessageOrClassName
+import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 import com.github.k1rakishou.model.data.site.SiteBoards
@@ -140,8 +143,22 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
       }
     }
 
+    // The page of the site inside the app has its own copy of them
+    private fun clearWebViewCookies() {
+      try {
+        val url = gigglegridSite.currentDomain.toString()
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.getCookie(url).orEmpty().split(';').forEach { cookie ->
+          cookieManager.setCookie(url, "${cookie.substringBefore('=').trim()}=; Path=/; Secure; Max-Age=0")
+        }
+      } catch (error: AndroidRuntimeException) {
+        Logger.e("GigglegridActions", "WebView is not installed", error)
+      }
+    }
+
     override fun clearPostingCookies() {
       gigglegridSite.settings.postingCookies.clearBlocking()
+      clearWebViewCookies()
     }
 
     override suspend fun boards(): Flow<SiteBoards> {

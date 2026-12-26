@@ -188,7 +188,7 @@ class UnsupportedMediaView(
         throw IOException("Bad response from the site (${response.code})")
       }
 
-      return@use response.limitedBodyString(MAX_TEXT_SIZE).ifEmpty { " " }
+      return@use textToShow(response.limitedBodyString(MAX_TEXT_SIZE), getString(R.string.media_viewer_text_is_cut))
     }
   }
 
@@ -246,5 +246,22 @@ class UnsupportedMediaView(
   companion object {
     private const val TAG = "UnsupportedMediaView"
     private const val MAX_TEXT_SIZE = 512L * 1024
+    private const val MAX_SHOWN_LENGTH = 50_000
+    private const val MAX_SHOWN_LINES = 2_000
+    private const val MAX_LINE_LENGTH = 1_000
+
+    /**
+     * Huge texts and endless lines would freeze the app
+     * */
+    internal fun textToShow(text: String, cutMessage: String): String {
+      val lines = text.take(MAX_SHOWN_LENGTH).lineSequence()
+        .flatMap { line -> if (line.length <= MAX_LINE_LENGTH) sequenceOf(line) else line.chunkedSequence(MAX_LINE_LENGTH) }
+        .take(MAX_SHOWN_LINES + 1)
+        .toList()
+      val isCut = text.length > MAX_SHOWN_LENGTH || lines.size > MAX_SHOWN_LINES
+      val shownText = lines.take(MAX_SHOWN_LINES).joinToString(separator = "\n")
+
+      return if (isCut) "$shownText\n\n$cutMessage" else shownText.ifEmpty { " " }
+    }
   }
 }

@@ -137,7 +137,7 @@ data class GigglegridCatalogItem(val slug: String, val label: String, val imageU
 
           return@mapNotNull GigglegridCatalogItem(
             slug = slug,
-            label = item.string("label")?.take(MAX_LABEL_LENGTH)?.takeIf { label -> label.isNotBlank() } ?: slug,
+            label = item.string("label").orEmpty().singleLine(MAX_LABEL_LENGTH).ifEmpty { slug },
             imageUrl = item.string("image_url")
               ?.takeIf { path -> IMAGE_PATH_REGEX.matches(path) }
               ?.let { path -> siteUrl.resolve(path) }
@@ -175,7 +175,7 @@ data class GigglegridGif(val slug: String, val title: String, val previewUrl: Ht
             return@mapNotNull null
           }
 
-          return@mapNotNull GigglegridGif(slug, item.string("title")?.take(MAX_TEXT_LENGTH) ?: slug, previewUrl)
+          return@mapNotNull GigglegridGif(slug, item.string("title").orEmpty().singleLine(MAX_TEXT_LENGTH).ifEmpty { slug }, previewUrl)
         }
         .distinctBy { gif -> gif.slug }
         .take(MAX_GIFS_PER_PAGE)
@@ -452,7 +452,7 @@ data class GigglegridPostExtras(
   }
 }
 
-private val WHITESPACES_REGEX = Regex("[\\s\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069]+")
+private val WHITESPACES_REGEX = Regex("[\\s\\p{Cntrl}\\u061C\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]+")
 
 private fun String.singleLine(maxLength: Int): String {
   return take(maxLength).replace(WHITESPACES_REGEX, " ").trim()

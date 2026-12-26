@@ -71,16 +71,36 @@ class SitePostPage(
     """.trimIndent()
 
     /**
+     * The url of WebView may already be the one of the next page, so the page has to be checked by the script too
+     * */
+    fun onlyOnSite(url: HttpUrl, script: String): String {
+      val port = if (url.port == HttpUrl.defaultPort(url.scheme)) "" else ":${url.port}"
+      return "if (location.origin === ${gson.toJson("${url.scheme}://${url.host}$port")}) { $script }"
+    }
+
+    /**
      * The result is "true" when the form was filled
      * */
-    fun fillFormScript(fields: Map<String, String>, spoiler: Boolean, hasFiles: Boolean): String {
+    fun fillFormScript(
+      fields: Map<String, String>,
+      spoiler: Boolean,
+      hasFiles: Boolean,
+      boardCode: String,
+      threadNo: Long
+    ): String {
       // Gson escapes everything that could end the string or the script
       return """
-(function(fields, spoiler, hasFiles, css) {
+(function(fields, spoiler, hasFiles, board, thread, css) {
   if (window.__kurobaFilled) { return false; }
   var body = document.querySelector('form[name="post"] textarea[name="body"], textarea[name="body"]');
   var form = body && body.form;
   if (!form) { return false; }
+  // The user may have opened some other thread, the post must not end up there
+  var hidden = function(name) {
+    var input = form.querySelector('input[name="' + name + '"]');
+    return input ? input.value : '';
+  };
+  if (hidden('board') !== board || hidden('thread') !== thread) { return false; }
   window.__kurobaFilled = true;
   Object.keys(fields).forEach(function(name) {
     var input = form.querySelector('input[name="' + name + '"], textarea[name="' + name + '"]');
@@ -129,7 +149,7 @@ class SitePostPage(
   document.documentElement.classList.add('kuroba-form-only');
   window.scrollTo(0, 0);
   return true;
-})(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(FORM_ONLY_CSS)});
+})(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(boardCode)}, "${threadNo.takeIf { it > 0L } ?: ""}", ${gson.toJson(FORM_ONLY_CSS)});
       """.trim()
     }
 

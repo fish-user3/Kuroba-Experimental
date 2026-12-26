@@ -25,6 +25,7 @@ import com.github.k1rakishou.chan.core.helper.ImageSaverFileManagerWrapper
 import com.github.k1rakishou.chan.core.helper.ThreadDownloaderFileManagerWrapper
 import com.github.k1rakishou.chan.core.helper.migration.app.ApplicationMigrationHelper
 import com.github.k1rakishou.chan.core.manager.ApplicationVisibilityManager
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridFiles
 import com.github.k1rakishou.chan.ui.activity.CrashReportActivity
 import com.github.k1rakishou.chan.ui.adapter.PostsFilter
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils
@@ -247,6 +248,7 @@ class Chan : Application(), ActivityLifecycleCallbacks {
 
     // Preload user-agent on a background thread
     applicationScope.launch(Dispatchers.IO) { appConstants.userAgentMightBeOverridden }
+    applicationScope.launch(Dispatchers.IO) { GigglegridFiles.deleteOldFiles(applicationContext) }
 
     val fileManager = provideApplicationFileManager()
     val imageSaverFileManagerWrapper =  provideImageSaverFileManagerWrapper()

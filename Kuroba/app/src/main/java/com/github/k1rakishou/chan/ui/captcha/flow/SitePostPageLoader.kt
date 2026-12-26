@@ -26,6 +26,7 @@ import com.github.k1rakishou.core_logger.Logger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -51,6 +52,7 @@ internal class SitePostPageLoader(
   private val result = CompletableDeferred<SitePostPage.Result>()
   private var unusedFiles = listOf<Uri>()
   private var pageScope: CoroutineScope? = null
+  private var attachJob: Job? = null
 
   // Are changed on a background thread
   @Volatile
@@ -68,7 +70,7 @@ internal class SitePostPageLoader(
 
   fun toggleWholePage() {
     if (isSitePage(webView.url)) {
-      webView.evaluateJavascript(SitePostPage.TOGGLE_WHOLE_PAGE_SCRIPT, null)
+      webView.evaluateJavascript(SitePostPage.onlyOnSite(page.url, SitePostPage.TOGGLE_WHOLE_PAGE_SCRIPT), null)
     }
   }
 
@@ -190,7 +192,7 @@ internal class SitePostPageLoader(
     }
 
     val scriptResult = CompletableDeferred<Boolean>()
-    webView.evaluateJavascript(script) { value -> scriptResult.complete(value == "true") }
+    webView.evaluateJavascript(SitePostPage.onlyOnSite(page.url, script)) { value -> scriptResult.complete(value == "true") }
     return scriptResult.await()
   }
 
@@ -215,7 +217,7 @@ internal class SitePostPageLoader(
       return
     }
 
-    webView.evaluateJavascript(SitePostPage.POSTED_NO_SCRIPT) { value ->
+    webView.evaluateJavascript(SitePostPage.onlyOnSite(page.url, SitePostPage.POSTED_NO_SCRIPT)) { value ->
       val postNo = value?.trim('"')?.toLongOrNull()
       if (postNo == null || postNo <= 0L) {
         return@evaluateJavascript
@@ -271,6 +273,8 @@ internal class SitePostPageLoader(
 
     // shouldOverrideUrlLoading() is not called for POST requests and everything on Android 6
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+      attachJob?.cancel()
+
       if (url != ABOUT_BLANK && shouldBlock(url)) {
         view.stopLoading()
         // Must not be called from inside of the callback
@@ -297,9 +301,17 @@ internal class SitePostPageLoader(
         return
       }
 
-      view.evaluateJavascript(SitePostPage.fillFormScript(page.fields, page.spoiler, page.files.isNotEmpty())) { filled ->
+      val script = SitePostPage.fillFormScript(
+        fields = page.fields,
+        spoiler = page.spoiler,
+        hasFiles = page.files.isNotEmpty(),
+        boardCode = page.boardCode,
+        threadNo = page.threadNo
+      )
+      view.evaluateJavascript(SitePostPage.onlyOnSite(page.url, script)) { filled ->
         if (filled == "true" && page.files.isNotEmpty()) {
-          pageScope?.launch { attachFiles() }
+          attachJob?.cancel()
+          attachJob = pageScope?.launch { attachFiles() }
         }
       }
     }

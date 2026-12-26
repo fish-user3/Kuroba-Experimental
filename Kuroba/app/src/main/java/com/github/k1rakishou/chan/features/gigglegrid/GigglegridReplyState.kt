@@ -51,8 +51,10 @@ class GigglegridReplyState(
 
     loadJob = coroutineScope.launch {
       try {
-        flags = site.settings.loadFlags(chanDescriptor.boardCode())
+        val currentFlags = site.settings.flags(chanDescriptor.boardCode())
+        flags = currentFlags.value
         boardFeatures = features.boardFeatures(chanDescriptor.boardCode())
+        currentFlags.collect { newFlags -> flags = newFlags }
       } catch (error: IOException) {
         Logger.error(TAG) { "Failed to load features of $chanDescriptor: ${error.message}" }
       }

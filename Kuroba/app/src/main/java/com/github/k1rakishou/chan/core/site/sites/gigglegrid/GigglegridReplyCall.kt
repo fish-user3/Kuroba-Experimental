@@ -1,5 +1,6 @@
 package com.github.k1rakishou.chan.core.site.sites.gigglegrid
 
+import android.webkit.MimeTypeMap
 import com.github.k1rakishou.chan.core.base.okhttp.interceptor.CloudFlareInterceptor
 import com.github.k1rakishou.chan.core.site.http.HttpCall
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
@@ -12,13 +13,16 @@ import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import okhttp3.HttpUrl
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.util.Locale
 
 class GigglegridReplyCall(
   private val gigglegridSite: BaseGigglegridSite,
@@ -36,7 +40,12 @@ class GigglegridReplyCall(
     replyResponse.boardCode = replyChanDescriptor.boardCode()
 
     val postToken = gigglegridSite.postingClient.postToken()
-    val flags = gigglegridSite.settings.loadFlags(replyChanDescriptor.boardCode())
+    // The reply form can't show the flags when it doesn't know the features of the board
+    val flags = if (gigglegridSite.features.boardFeaturesOrNull(replyChanDescriptor.boardCode())?.hasFlagsToPick == true) {
+      gigglegridSite.settings.flags(replyChanDescriptor.boardCode()).value
+    } else {
+      emptyList()
+    }
 
     val requestBody = gigglegridSite.replyManager.readReply(replyChanDescriptor) { reply ->
       createRequestBody(
@@ -126,7 +135,7 @@ class GigglegridReplyCall(
 
       reply.iterateFilesOrThrowIfEmpty { fileIndex, replyFile ->
         val replyFileMeta = replyFile.getReplyFileMeta().unwrap()
-        var fileBody = replyFile.fileOnDisk.asRequestBody("application/octet-stream".toMediaType())
+        var fileBody = replyFile.fileOnDisk.asRequestBody(mediaType(replyFileMeta.fileName))
 
         if (progressListener != null) {
           fileBody = ProgressRequestBody(fileIndex + 1, filesCount, fileBody, progressListener)
@@ -144,6 +153,13 @@ class GigglegridReplyCall(
       }
 
       return formBuilder.build()
+    }
+
+    // Browsers send the real type
+    private fun mediaType(fileName: String): MediaType {
+      val extension = fileName.substringAfterLast('.', "").lowercase(Locale.ENGLISH)
+      return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)?.toMediaTypeOrNull()
+        ?: "application/octet-stream".toMediaType()
     }
 
     fun parseReplyResponse(

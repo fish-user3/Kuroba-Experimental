@@ -7,6 +7,9 @@ import com.github.k1rakishou.v2.KurobaInitialSettingsState
 import com.github.k1rakishou.v2.KurobaSettingInfo
 import com.github.k1rakishou.v2.KurobaSettingKey
 import com.github.k1rakishou.v2.settings.KurobaMapSetting
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.util.concurrent.ConcurrentHashMap
 
 class GigglegridSiteSettings(
   siteDescriptor: SiteDescriptor,
@@ -46,11 +49,20 @@ class GigglegridSiteSettings(
     )
   }
 
-  suspend fun loadFlags(boardCode: String): List<String> {
+  // All reply forms of the board must show the flags that are going to be sent
+  private val flagFlows = ConcurrentHashMap<String, MutableStateFlow<List<String>>>()
+
+  suspend fun flags(boardCode: String): StateFlow<List<String>> {
+    return flagFlows[boardCode]
+      ?: loadFlags(boardCode).let { flags -> flagFlows.getOrPut(boardCode) { MutableStateFlow(flags) } }
+  }
+
+  private suspend fun loadFlags(boardCode: String): List<String> {
     return lastUsedFlags.get(boardCode).orEmpty().split(' ').filter { slug -> slug.isNotEmpty() }
   }
 
   suspend fun saveFlags(boardCode: String, flags: List<String>) {
+    flagFlows.getOrPut(boardCode) { MutableStateFlow(flags) }.value = flags
     lastUsedFlags.put(boardCode, flags.joinToString(separator = " "))
   }
 }

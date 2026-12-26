@@ -1434,6 +1434,7 @@ If you ever log out or if the passcode expires you will have to change reply mod
     <string name="share_error_message">Failed to add new file(s), see logs for more info</string>
 
     <string name="media_viewer_media_is_not_supported_downloadable">Media is not supported but you still can download it or open in browser.</string>
+    <string name="media_viewer_text_is_cut">[The rest of the text is not shown, download the file to see it]</string>
     <string name="media_viewer_media_is_not_supported_not_downloadable">Media is not supported.</string>
     <string name="media_viewer_open_album_action">Open album</string>
     <string name="media_viewer_auto_swipe_end_reached">End reached</string>
@@ -1780,6 +1781,7 @@ Actual error: \'%1$s\'</string>
     <string name="gigglegrid_microphone_permission_denied">Can\'t record without the microphone permission</string>
     <string name="gigglegrid_microphone_request_title">Let %1$s use the microphone?</string>
     <string name="gigglegrid_microphone_request_description">Other people in the voice chat will hear you until you close this window</string>
+    <string name="gigglegrid_site_page_closed_in_background">The page was closed because the app went to the background, so that nobody could keep listening. Tap to open it again.</string>
     <string name="gigglegrid_site_page_crashed">The page has crashed</string>
     <string name="gigglegrid_poll">Poll</string>
     <string name="gigglegrid_poll_question">Question (optional)</string>

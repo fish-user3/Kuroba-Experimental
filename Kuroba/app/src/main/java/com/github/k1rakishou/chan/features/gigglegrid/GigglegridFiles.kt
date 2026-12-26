@@ -2,28 +2,31 @@ package com.github.k1rakishou.chan.features.gigglegrid
 
 import android.content.Context
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
- * Recordings and drawings that were not attached to a post yet. Only one of them can exist at a time.
+ * Recordings and drawings that were not attached to a post yet. Only one of them can exist at a time. The site sees
+ * the names, so they must not have the local time in them.
  * */
 internal object GigglegridFiles {
   private const val DIR_NAME = "gigglegrid_attachments"
 
-  fun newVoiceFile(context: Context, now: Long = System.currentTimeMillis()): File {
-    val time = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))
-    return newFile(context, "voice-$time.wav")
+  fun newVoiceFile(context: Context): File {
+    return newFile(context, "voice.wav")
   }
 
-  fun newDrawingFile(context: Context, animated: Boolean, now: Long = System.currentTimeMillis()): File {
-    return newFile(context, "oekaki-$now.${if (animated) "gif" else "png"}")
+  fun newDrawingFile(context: Context, animated: Boolean): File {
+    return newFile(context, "oekaki.${if (animated) "gif" else "png"}")
+  }
+
+  /**
+   * The app could have been killed the last time
+   * */
+  fun deleteOldFiles(context: Context) {
+    File(context.cacheDir, DIR_NAME).deleteRecursively()
   }
 
   private fun newFile(context: Context, name: String): File {
     val dir = File(context.cacheDir, DIR_NAME)
-    // The app could have been killed the last time
     dir.deleteRecursively()
     dir.mkdirs()
 
