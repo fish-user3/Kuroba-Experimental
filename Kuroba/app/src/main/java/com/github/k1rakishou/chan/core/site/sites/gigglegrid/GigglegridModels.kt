@@ -380,6 +380,34 @@ data class GigglegridPlayer(
     )
   }
 
+  /**
+   * What can be done with the player when [canControl] is true.
+   * */
+  sealed class Control(val action: String) {
+    data object Play : Control("play")
+    data object Pause : Control("pause")
+    data object Next : Control("next")
+    data object Previous : Control("prev")
+    data object Clear : Control("clear")
+    data class Seek(val positionSec: Double) : Control("seek")
+    data class Select(val itemId: String) : Control("select")
+    data class Loop(val enabled: Boolean) : Control("toggle_loop")
+
+    fun toJson(): JsonObject {
+      val json = JsonObject()
+      json.addProperty("action", action)
+
+      when (this) {
+        is Seek -> json.addProperty("position_sec", positionSec.coerceAtLeast(0.0))
+        is Select -> json.addProperty("item_id", itemId)
+        is Loop -> json.addProperty("loop", enabled)
+        else -> Unit
+      }
+
+      return json
+    }
+  }
+
   data class Item(val id: String, val youtubeId: String, val title: String, val durationSec: Long, val canRemove: Boolean) {
     val url: String
       get() = "https://www.youtube.com/watch?v=$youtubeId"
@@ -512,6 +540,6 @@ private fun parseTime(time: String): Long? {
 
 private val WHITESPACES_REGEX = Regex("[\\s\\p{Cntrl}\\u061C\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]+")
 
-private fun String.singleLine(maxLength: Int): String {
+internal fun String.singleLine(maxLength: Int): String {
   return take(maxLength).replace(WHITESPACES_REGEX, " ").trim()
 }

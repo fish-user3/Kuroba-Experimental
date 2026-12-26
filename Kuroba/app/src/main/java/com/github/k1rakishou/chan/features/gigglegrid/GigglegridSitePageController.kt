@@ -27,18 +27,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.k1rakishou.chan.R
-import com.github.k1rakishou.chan.core.helper.ProxyStorage
 import com.github.k1rakishou.chan.core.manager.ApplicationVisibilityListener
-import com.github.k1rakishou.chan.ui.controller.dialog.KurobaComposeDialogController
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.common.CookieBuilder
 import kotlinx.coroutines.Job
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.net.URI
 
 /**
- * Shows a page of the site for the things that can't be done natively (voice chats use their own protocol). The page
+ * Shows a page of the site for the things that can't be done natively (or when the native version doesn't work). The page
  * can't leave the site, can't call anything in the app and gets the microphone only after the user has agreed to it.
  * */
 class GigglegridSitePageController(
@@ -72,7 +69,7 @@ class GigglegridSitePageController(
       showError(throwable)
       pop()
     }) {
-      if (confirmProxyBypass()) {
+      if (confirmProxyBypass(pageUrl)) {
         webView = createWebView()
       } else {
         pop()
@@ -94,33 +91,6 @@ class GigglegridSitePageController(
     }
 
     return super.onBack()
-  }
-
-  private suspend fun confirmProxyBypass(): Boolean {
-    val proxies = proxyStorage.getProxyByUri(URI(pageUrl.toString()), ProxyStorage.ProxyActionType.SiteRequests)
-    if (proxies.isEmpty()) {
-      return true
-    }
-
-    return confirm(
-      title = getString(R.string.open_url_in_webview_proxy_leak_title),
-      description = getString(R.string.open_url_in_webview_proxy_leak_description),
-      button = R.string.open_url_in_webview_proxy_leak_open_anyway
-    )
-  }
-
-  private suspend fun confirm(title: String, description: String, button: Int): Boolean {
-    val params = KurobaComposeDialogController.confirmationDialog(
-      title = KurobaComposeDialogController.Text.String(title),
-      description = KurobaComposeDialogController.Text.String(description),
-      negativeButton = KurobaComposeDialogController.DialogButton(R.string.cancel),
-      positionButton = KurobaComposeDialogController.PositiveDialogButton(buttonText = button)
-    )
-
-    dialogFactory.showDialog(context = context, params = params)
-      ?: return false
-
-    return params.awaitButtonClick()?.isPositive() == true
   }
 
   @SuppressLint("SetJavaScriptEnabled")

@@ -25,7 +25,9 @@ import com.github.k1rakishou.chan.ui.compose.components.KurobaComposeText
 import com.github.k1rakishou.chan.ui.compose.consumeClicks
 import com.github.k1rakishou.chan.ui.compose.providers.LocalChanTheme
 import com.github.k1rakishou.chan.ui.controller.base.BaseFloatingComposeController
+import com.github.k1rakishou.chan.ui.controller.dialog.KurobaComposeDialogController
 import com.github.k1rakishou.chan.ui.helper.RuntimePermissionsHelper
+import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.common.AppConstants
 import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.common.resumeValueSafe
@@ -34,6 +36,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.HttpUrl
+import java.net.URI
 import javax.inject.Inject
 
 /**
@@ -113,6 +117,36 @@ abstract class GigglegridDialogController(context: Context) : BaseFloatingCompos
     }
 
     return granted
+  }
+
+  /**
+   * WebView doesn't use the proxies of the app
+   * */
+  protected suspend fun confirmProxyBypass(url: HttpUrl): Boolean {
+    val proxies = proxyStorage.getProxyByUri(URI(url.toString()), ProxyStorage.ProxyActionType.SiteRequests)
+    if (proxies.isEmpty()) {
+      return true
+    }
+
+    return confirm(
+      title = getString(R.string.open_url_in_webview_proxy_leak_title),
+      description = getString(R.string.open_url_in_webview_proxy_leak_description),
+      button = R.string.open_url_in_webview_proxy_leak_open_anyway
+    )
+  }
+
+  protected suspend fun confirm(title: String, description: String, button: Int): Boolean {
+    val params = KurobaComposeDialogController.confirmationDialog(
+      title = KurobaComposeDialogController.Text.String(title),
+      description = KurobaComposeDialogController.Text.String(description),
+      negativeButton = KurobaComposeDialogController.DialogButton(R.string.cancel),
+      positionButton = KurobaComposeDialogController.PositiveDialogButton(buttonText = button)
+    )
+
+    dialogFactory.showDialog(context = context, params = params)
+      ?: return false
+
+    return params.awaitButtonClick()?.isPositive() == true
   }
 
   protected fun launchCatching(onError: (Throwable) -> Unit = { error -> showError(error) }, block: suspend () -> Unit): Job {

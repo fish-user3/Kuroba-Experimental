@@ -14,13 +14,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
@@ -55,6 +60,13 @@ class GigglegridFeatures(
    * Events of the thread that is on the screen.
    * */
   val threadEvents: SharedFlow<Pair<ChanDescriptor.ThreadDescriptor, GigglegridThreadEvent>> = _threadEvents.asSharedFlow()
+
+  private val _listenedThread = MutableStateFlow<ChanDescriptor.ThreadDescriptor?>(null)
+
+  /**
+   * The thread whose events are being received at the moment.
+   * */
+  val listenedThread: StateFlow<ChanDescriptor.ThreadDescriptor?> = _listenedThread.asStateFlow()
 
   private val _postsVotedFor = MutableSharedFlow<PostDescriptor>(
     extraBufferCapacity = 64,
@@ -124,7 +136,9 @@ class GigglegridFeatures(
           Logger.error(TAG) { "Lost the events of $threadDescriptor: ${error.message}" }
           refused = error is GigglegridPostingClient.EventStreamRefusedException && error.code in 400..499 && error.code != 429
         }
+        .onCompletion { _listenedThread.compareAndSet(threadDescriptor, null) }
         .collect { event ->
+          _listenedThread.value = threadDescriptor
           updateExtras(threadDescriptor, event)
           _threadEvents.emit(threadDescriptor to event)
         }
@@ -271,6 +285,47 @@ class GigglegridFeatures(
 
   suspend fun voteToSkip(threadDescriptor: ChanDescriptor.ThreadDescriptor) {
     client().api("POST", threadPath(threadDescriptor) + listOf("player", "skip-vote"))
+  }
+
+  suspend fun controlPlayer(threadDescriptor: ChanDescriptor.ThreadDescriptor, control: GigglegridPlayer.Control): GigglegridPlayer {
+    val path = threadPath(threadDescriptor) + listOf("player", "control")
+    return parsePlayer(client().api("POST", path, body = control.toJson()))
+  }
+
+  /**
+   * Everybody who watches the video tells that it has ended, the site switches to the next one only once. The site doesn't
+   * have to know who it was.
+   * */
+  suspend fun advancePlayer(threadDescriptor: ChanDescriptor.ThreadDescriptor, endedItemId: String): GigglegridPlayer {
+    val body = JsonObject()
+    body.addProperty("expected_item_id", endedItemId)
+
+    val path = threadPath(threadDescriptor) + listOf("player", "advance")
+    return parsePlayer(client().api("POST", path, body = body, withCookies = false))
+  }
+
+  /**
+   * Nobody hears the user until the microphone is turned on.
+   * */
+  suspend fun joinVoiceChat(threadDescriptor: ChanDescriptor.ThreadDescriptor): GigglegridVoiceChatRoom.Ticket {
+    val body = JsonObject()
+    body.addProperty("listen_only", true)
+    body.addProperty("stealth", false)
+
+    val json = client().api("POST", threadPath(threadDescriptor) + listOf("vc", "join"), body = body, scope = "vc_join")
+    return GigglegridVoiceChatRoom.Ticket.parse(json, siteUrl())
+      ?: throw IOException("The site didn't let into the voice chat")
+  }
+
+  suspend fun connectToVoiceChat(ticket: GigglegridVoiceChatRoom.Ticket, listener: WebSocketListener): WebSocket {
+    return client().openWebSocket(ticket.url, listener)
+  }
+
+  suspend fun moderateVoiceChat(
+    threadDescriptor: ChanDescriptor.ThreadDescriptor,
+    moderation: GigglegridVoiceChatRoom.Moderation
+  ) {
+    client().api("POST", threadPath(threadDescriptor) + listOf("vc", "moderate"), body = moderation.toJson())
   }
 
   suspend fun report(postDescriptor: PostDescriptor, reason: String) {

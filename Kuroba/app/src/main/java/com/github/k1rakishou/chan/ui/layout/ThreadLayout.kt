@@ -35,10 +35,11 @@ import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridFeatures
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLinkable
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLiveUpdates
-import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPlayerController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPollController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPostExtrasText
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridSitePageController
+import com.github.k1rakishou.chan.features.gigglegrid.player.GigglegridPlayerController
+import com.github.k1rakishou.chan.features.gigglegrid.voicechat.VoiceChatController
 import com.github.k1rakishou.chan.features.reencoding.ImageOptionsHelper
 import com.github.k1rakishou.chan.features.reencoding.ImageOptionsHelper.ImageReencodingHelperCallback
 import com.github.k1rakishou.chan.features.soundmedia.create.CreateSoundMediaController
@@ -929,6 +930,16 @@ class ThreadLayout @JvmOverloads constructor(
       GigglegridLinkable.Action.VoteUp -> insertVote(postDescriptor, up = true)
       GigglegridLinkable.Action.VoteDown -> insertVote(postDescriptor, up = false)
       GigglegridLinkable.Action.OpenSitePage -> openGigglegridSitePage(site, postDescriptor)
+      GigglegridLinkable.Action.OpenVoiceChat -> {
+        val controller = VoiceChatController(
+          context = context,
+          features = site.features,
+          threadDescriptor = postDescriptor.threadDescriptor(),
+          solveCaptcha = { onFinished -> solveGigglegridCaptcha(postDescriptor, onFinished) },
+          openSitePage = { openGigglegridSitePage(site, postDescriptor) }
+        )
+        callback.presentController(controller, true)
+      }
       GigglegridLinkable.Action.OpenPlayer -> {
         val controller = GigglegridPlayerController(
           context = context,
@@ -944,9 +955,7 @@ class ThreadLayout @JvmOverloads constructor(
           context = context,
           features = site.features,
           postDescriptor = postDescriptor,
-          solveCaptcha = { onFinished ->
-            showCaptchaController(postDescriptor.descriptor, ReplyMode.ReplyModeSendWithoutCaptcha, false, onFinished)
-          },
+          solveCaptcha = { onFinished -> solveGigglegridCaptcha(postDescriptor, onFinished) },
           onPollUpdated = {
             val updatedPost = chanThreadManager.getPost(postDescriptor)
             if (updatedPost != null && gigglegridPostExtrasLoaderLazy.get().update(updatedPost, isCatalog = false)) {
@@ -999,6 +1008,10 @@ class ThreadLayout @JvmOverloads constructor(
         onPostsUpdated(updatedPosts)
       }
     }
+  }
+
+  private fun solveGigglegridCaptcha(postDescriptor: PostDescriptor, onFinished: (Boolean) -> Unit) {
+    showCaptchaController(postDescriptor.descriptor, ReplyMode.ReplyModeSendWithoutCaptcha, false, onFinished)
   }
 
   private fun openGigglegridSitePage(site: BaseGigglegridSite, postDescriptor: PostDescriptor) {

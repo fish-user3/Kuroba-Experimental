@@ -99,7 +99,7 @@ class GigglegridPostExtrasText(
       } else {
         lines += action(
           text = appResources.string(R.string.gigglegrid_voice_chat_live, title, voiceChat.participants),
-          action = GigglegridLinkable.Action.OpenSitePage
+          action = GigglegridLinkable.Action.OpenVoiceChat
         )
       }
     }
@@ -253,6 +253,7 @@ class GigglegridLinkable(
     OpenPoll,
     OpenPlayer,
     OpenSitePage,
+    OpenVoiceChat,
     VoteUp,
     VoteDown
   }

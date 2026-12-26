@@ -27,6 +27,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okio.BufferedSource
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -193,6 +195,21 @@ class GigglegridPostingClient(
     awaitClose { call.cancel() }
   }
 
+  suspend fun openWebSocket(url: HttpUrl, listener: WebSocketListener): WebSocket {
+    require(url.host == baseUrl.host && url.port == baseUrl.port) { "Not the site: ${url.host}" }
+
+    val requestBuilder = Request.Builder()
+      .url(url)
+      .addOriginHeader(baseUrl)
+    modifyRequest(requestBuilder)
+    addCookies(requestBuilder)
+
+    val client = okHttpClient().withoutRedirects().newBuilder()
+      .pingInterval(WEB_SOCKET_PING_INTERVAL_SEC, TimeUnit.SECONDS)
+      .build()
+    return client.newWebSocket(requestBuilder.build(), listener)
+  }
+
   suspend fun addCookies(requestBuilder: Request.Builder) {
     val cookies = cookieStorage.load(baseUrl.host)
     if (cookies.isNotNullNorBlank()) {
@@ -330,6 +347,7 @@ class GigglegridPostingClient(
   companion object {
     private const val EVENT_STREAM_TYPE = "text/event-stream"
     private const val EVENT_STREAM_TIMEOUT_SEC = 90L
+    private const val WEB_SOCKET_PING_INTERVAL_SEC = 20L
     private const val MAX_EVENT_LENGTH = 1024L * 1024
     private const val MAX_COOKIES_LENGTH = 8192
     private const val MAX_API_RESPONSE_SIZE = 4L * 1024 * 1024
