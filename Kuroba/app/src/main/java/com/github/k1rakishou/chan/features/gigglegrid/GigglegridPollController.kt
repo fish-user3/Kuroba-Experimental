@@ -146,7 +146,7 @@ class GigglegridPollController(
       error?.let { message -> BuildNote(message, isError = true) }
     }
 
-    Row(modifier = Modifier.align(Alignment.End)) {
+    GigglegridDialogButtons {
       if (currentPoll.isCreator && !currentPoll.resultsVisible) {
         KurobaComposeTextBarButton(
           enabled = !isLoading,

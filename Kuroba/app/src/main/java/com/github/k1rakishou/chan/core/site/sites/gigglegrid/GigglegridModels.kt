@@ -253,6 +253,9 @@ data class GigglegridPoll(
         return null
       }
 
+      val resultsVisible = json.boolean("results_visible")
+      val isCreator = json.boolean("is_creator")
+
       val options = json.array("options").take(MAX_OPTIONS).mapNotNull { option ->
         val index = option.string("index")?.toIntOrNull()?.takeIf { index -> index in 0 until MAX_OPTIONS }
           ?: return@mapNotNull null
@@ -260,7 +263,8 @@ data class GigglegridPoll(
         return@mapNotNull Option(
           index = index,
           label = option.string("label").orEmpty().singleLine(MAX_TEXT_LENGTH),
-          count = option.string("count")?.toLongOrNull()?.coerceAtLeast(0)
+          // The site shouldn't send the hidden ones, but if it does they aren't shown
+          count = option.string("count")?.toLongOrNull()?.coerceAtLeast(0).takeIf { resultsVisible || isCreator }
         )
       }.distinctBy { option -> option.index }
 
@@ -279,13 +283,13 @@ data class GigglegridPoll(
         totalVoters = json.long("total_voters").coerceAtLeast(0),
         totalVotes = json.long("total_votes").coerceAtLeast(0),
         multipleChoice = json.boolean("multiple_choice"),
-        resultsVisible = json.boolean("results_visible"),
+        resultsVisible = resultsVisible,
         resultsVisibility = json.string("results_visibility"),
         minPosts = json.long("min_posts").coerceAtLeast(0),
         expiresAt = json.string("expires_at")?.let { time -> parseTime(time) },
         isClosed = json.boolean("is_closed"),
         viewerChoices = viewerChoices ?: emptySet(),
-        isCreator = json.boolean("is_creator")
+        isCreator = isCreator
       )
     }
   }

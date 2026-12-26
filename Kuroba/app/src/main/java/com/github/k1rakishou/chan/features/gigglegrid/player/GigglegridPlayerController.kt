@@ -27,6 +27,7 @@ import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridFeatures
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPlayer
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridThreadEvent
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridChip
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogButtons
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridListStatus
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridTextField
@@ -262,7 +263,7 @@ class GigglegridPlayerController(
       }
     }
 
-    FlowRow(modifier = Modifier.align(Alignment.End)) {
+    GigglegridDialogButtons {
       if (playerView != null) {
         KurobaComposeTextBarButton(text = getString(R.string.gigglegrid_stop), onClick = { stopWatching() })
       } else if (currentPlayer?.currentItem != null) {

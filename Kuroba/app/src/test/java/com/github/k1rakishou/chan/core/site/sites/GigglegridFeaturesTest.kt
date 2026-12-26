@@ -613,4 +613,25 @@ class GigglegridFeaturesTest {
       assertNull(GigglegridThreadEvent.parse(requireNotNull(GigglegridPostingClient.parseJsonObject(event))))
     }
   }
+
+  @Test
+  fun `hidden results are only shown to the creator of the poll`() {
+    fun poll(flags: String): GigglegridPoll {
+      val json = """{"question":"q","options":[{"index":0,"label":"a","count":3},{"index":1,"label":"b","count":1}],$flags}"""
+      return requireNotNull(GigglegridPoll.parse(GigglegridPostingClient.parseJsonObject(json)))
+    }
+
+    val event = """{"type":"poll_updated","post_no":1,"counts":[4,1],"total_votes":5,"total_voters":5,"results_visible":false}"""
+    val update = GigglegridThreadEvent.parse(requireNotNull(GigglegridPostingClient.parseJsonObject(event)))
+      as GigglegridThreadEvent.PollUpdated
+
+    val hidden = poll(""""results_visible":false""")
+    assertEquals(listOf(null, null), hidden.options.map { it.count })
+    assertEquals(listOf(null, null), update.applyTo(hidden).options.map { it.count })
+
+    val own = poll(""""results_visible":false,"is_creator":true""")
+    assertEquals(listOf(3L, 1L), own.options.map { it.count })
+    assertEquals(listOf(4L, 1L), update.applyTo(own).options.map { it.count })
+    assertEquals(listOf(3L, 1L), poll(""""results_visible":true""").options.map { it.count })
+  }
 }

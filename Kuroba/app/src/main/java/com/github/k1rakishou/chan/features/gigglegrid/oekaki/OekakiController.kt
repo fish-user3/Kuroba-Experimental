@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridChip
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogButtons
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridFiles
 import com.github.k1rakishou.chan.ui.compose.components.KurobaComposeSlider
@@ -318,7 +319,7 @@ class OekakiController(
       BuildSizes()
     }
 
-    Row(modifier = Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+    GigglegridDialogButtons {
       KurobaComposeTextBarButton(text = getString(R.string.undo), enabled = drawing.canUndo, onClick = { edit { undo() } })
       KurobaComposeTextBarButton(
         text = getString(R.string.gigglegrid_oekaki_redo),

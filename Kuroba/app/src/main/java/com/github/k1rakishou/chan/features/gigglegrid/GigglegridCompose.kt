@@ -1,7 +1,10 @@
 package com.github.k1rakishou.chan.features.gigglegrid
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +34,19 @@ import com.github.k1rakishou.chan.ui.compose.components.KurobaComposeTextField
 import com.github.k1rakishou.chan.ui.compose.components.kurobaClickable
 import com.github.k1rakishou.chan.ui.compose.ktu
 import com.github.k1rakishou.chan.ui.compose.providers.LocalChanTheme
+
+/**
+ * Those that don't fit are moved to the next line instead of being squeezed.
+ * */
+@Composable
+internal fun ColumnScope.GigglegridDialogButtons(content: @Composable () -> Unit) {
+  FlowRow(
+    modifier = Modifier.align(Alignment.End),
+    horizontalArrangement = Arrangement.End
+  ) {
+    content()
+  }
+}
 
 @Composable
 internal fun GigglegridChip(

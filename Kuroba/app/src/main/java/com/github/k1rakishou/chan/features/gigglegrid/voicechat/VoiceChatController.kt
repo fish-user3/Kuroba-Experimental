@@ -29,6 +29,7 @@ import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridFeatures
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridVoiceChatRoom
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridChip
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogButtons
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogController
 import com.github.k1rakishou.chan.ui.compose.components.KurobaComposeText
 import com.github.k1rakishou.chan.ui.compose.components.KurobaComposeTextBarButton
@@ -306,7 +307,7 @@ class VoiceChatController(
       BuildVoiceControls(currentRoom)
     }
 
-    FlowRow(modifier = Modifier.align(Alignment.End)) {
+    GigglegridDialogButtons {
       KurobaComposeTextBarButton(
         text = getString(R.string.gigglegrid_open_site_page),
         onClick = {

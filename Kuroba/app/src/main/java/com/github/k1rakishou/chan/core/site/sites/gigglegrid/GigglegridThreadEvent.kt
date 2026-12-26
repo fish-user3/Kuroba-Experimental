@@ -27,8 +27,12 @@ sealed interface GigglegridThreadEvent {
   ) : GigglegridThreadEvent {
 
     fun applyTo(poll: GigglegridPoll): GigglegridPoll {
+      val visibleCounts = counts.takeIf { resultsVisible || poll.resultsVisible || poll.isCreator }
+
       return poll.copy(
-        options = poll.options.map { option -> if (counts == null) option else option.copy(count = counts.getOrNull(option.index)) },
+        options = poll.options.map { option ->
+          if (visibleCounts == null) option else option.copy(count = visibleCounts.getOrNull(option.index))
+        },
         totalVotes = totalVotes,
         totalVoters = totalVoters,
         resultsVisible = resultsVisible || poll.resultsVisible,

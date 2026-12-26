@@ -5,7 +5,6 @@ import android.media.MediaPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -13,12 +12,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.manager.ApplicationVisibilityListener
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogButtons
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridDialogController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridFiles
 import com.github.k1rakishou.chan.ui.compose.components.KurobaComposeText
@@ -182,7 +181,7 @@ class VoiceRecorderController(
       textAlign = TextAlign.Center
     )
 
-    Row(modifier = Modifier.align(Alignment.End)) {
+    GigglegridDialogButtons {
       KurobaComposeTextBarButton(text = getString(R.string.cancel), onClick = { pop() })
 
       when (state) {

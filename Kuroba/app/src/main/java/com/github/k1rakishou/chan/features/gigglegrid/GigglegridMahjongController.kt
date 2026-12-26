@@ -206,7 +206,7 @@ class GigglegridMahjongController(
       BuildActions(currentTable)
     }
 
-    FlowRow(modifier = Modifier.align(Alignment.End)) {
+    GigglegridDialogButtons {
       KurobaComposeTextBarButton(
         text = getString(R.string.gigglegrid_open_site_page),
         onClick = {
