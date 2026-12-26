@@ -7,6 +7,8 @@ import com.github.k1rakishou.core_logger.Logger
 import dagger.Lazy
 import okhttp3.HttpUrl
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.internal.closeQuietly
 
 internal class ChunkDownloader(
   private val downloaderOkHttpClientLazy: Lazy<DownloaderOkHttpClient>,
@@ -19,7 +21,8 @@ internal class ChunkDownloader(
   suspend fun downloadChunk(
     mediaUrl: HttpUrl,
     chunk: Chunk,
-    totalChunksCount: Int
+    totalChunksCount: Int,
+    expectedFileSize: Long
   ): ChunkResponse {
     activeDownloads.ensureNotCanceled(mediaUrl)
 
@@ -69,10 +72,37 @@ internal class ChunkDownloader(
     val diff = System.currentTimeMillis() - startTime
     Logger.debug(TAG) { "downloadChunk() Got chunk response in '$mediaUrl' chunk: ${chunk} in ${diff}ms" }
 
+    if (!chunk.isWholeFile() && response.isSuccessful && !isExpectedPart(response, expectedFileSize)) {
+      Logger.error(TAG) {
+        "downloadChunk() '$mediaUrl' is not ${expectedFileSize} bytes long, " +
+          "code: ${response.code}, contentRange: '${response.header("Content-Range")}'"
+      }
+
+      response.closeQuietly()
+      // The whole file will be downloaded without chunks
+      throw MediaDownloadException.HttpCodeException(MediaDownloadException.UNSATISFIABLE_RANGE_STATUS)
+    }
+
     return ChunkResponse(chunk, response)
   }
 
   companion object {
     private const val TAG = "ChunkDownloader"
+
+    /**
+     * The file size may come from the site's api and be wrong. If it's less than the actual size then the end of the
+     * file would be silently cut off.
+     * */
+    internal fun isExpectedPart(response: Response, expectedFileSize: Long): Boolean {
+      if (response.code != 206) {
+        return false
+      }
+
+      // "bytes 0-99/1234", the size may also be "*" when the server doesn't know it
+      val actualFileSize = response.header("Content-Range")?.substringAfterLast('/', "")?.trim()?.toLongOrNull()
+        ?: return true
+
+      return actualFileSize == expectedFileSize
+    }
   }
 }

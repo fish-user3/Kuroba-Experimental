@@ -149,6 +149,7 @@ internal open class ConcurrentChunkedFileDownloader @Inject constructor(
           chunk = chunk,
           chunkIndex = chunkIndex,
           totalChunksCount = chunks.size,
+          expectedFileSize = partialContentCheckResult.length,
           mediaUrl = mediaUrl,
           totalDownloaded = totalDownloaded
         )
@@ -268,6 +269,7 @@ internal open class ConcurrentChunkedFileDownloader @Inject constructor(
     chunk: Chunk,
     chunkIndex: Int,
     totalChunksCount: Int,
+    expectedFileSize: Long,
     mediaUrl: HttpUrl,
     totalDownloaded: AtomicLong
   ) {
@@ -284,7 +286,8 @@ internal open class ConcurrentChunkedFileDownloader @Inject constructor(
         val chunkResponse = chunkDownloader.downloadChunk(
           mediaUrl = mediaUrl,
           chunk = chunk,
-          totalChunksCount = totalChunksCount
+          totalChunksCount = totalChunksCount,
+          expectedFileSize = expectedFileSize
         )
 
         chunkPersister.storeChunkInFile(

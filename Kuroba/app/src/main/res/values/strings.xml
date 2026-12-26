@@ -1781,6 +1781,13 @@ Actual error: \'%1$s\'</string>
     <string name="gigglegrid_microphone_permission_denied">Can\'t record without the microphone permission</string>
     <string name="gigglegrid_microphone_request_title">Let %1$s use the microphone?</string>
     <string name="gigglegrid_microphone_request_description">Other people in the voice chat will hear you until you close this window</string>
+    <string name="vichan_embed">Embed</string>
+    <string name="vichan_embed_description">Link to the video (for example from YouTube)</string>
+    <string name="vichan_embed_bad_url">This is not a valid link</string>
+    <string name="vichan_thread_show_ids">Poster IDs</string>
+    <string name="vichan_thread_images_only">Images only</string>
+    <string name="vichan_thread_desktop_only">Desktop only</string>
+    <string name="vichan_thread_restricted">Restricted thread</string>
     <string name="gigglegrid_site_page_closed_in_background">The page was closed because the app went to the background, so that nobody could keep listening. Tap to open it again.</string>
     <string name="gigglegrid_site_page_crashed">The page has crashed</string>
     <string name="gigglegrid_poll">Poll</string>

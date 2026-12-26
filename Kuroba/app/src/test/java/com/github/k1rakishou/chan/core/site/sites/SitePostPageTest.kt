@@ -1,8 +1,10 @@
 package com.github.k1rakishou.chan.core.site.sites
 
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostDraft
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanThumbnailUrls
 import com.github.k1rakishou.chan.core.site.http.addOriginHeader
+import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakStApi
 import com.github.k1rakishou.chan.features.view.media.element.UnsupportedMediaView
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
@@ -37,7 +39,7 @@ class SitePostPageTest {
   }
 
   private fun page(threadNo: Long): SitePostPage {
-    return SitePostPage("https://soyjak.st/soy/".toHttpUrl(), "soy", threadNo, emptyMap(), emptyList(), false, null) {}
+    return SitePostPage("https://soyjak.st/soy/".toHttpUrl(), "soy", threadNo, emptyMap(), emptyList(), false, cookies = null) {}
   }
 
   @Test
@@ -101,5 +103,17 @@ class SitePostPageTest {
     val longLine = UnsupportedMediaView.textToShow("x".repeat(500_000), "cut")
     assertTrue(longLine.endsWith("\n\ncut") && longLine.lines().all { line -> line.length <= 1000 })
     assertTrue(UnsupportedMediaView.textToShow("\n".repeat(500_000), "cut").lines().size <= 2002)
+  }
+
+  @Test
+  fun `embeds and extra parts of the form`() {
+    val html = """<div class="video-container" data-video="VzSFshENl3I"><a href="https://youtu.be/VzSFshENl3I">x</a></div>"""
+    assertEquals("https://youtu.be/VzSFshENl3I", SoyjakStApi.embeddedVideoUrl(html))
+    assertNull(SoyjakStApi.embeddedVideoUrl("""<div data-video="&quot;><script>"></div>"""))
+
+    val draft = VichanPostDraft(embedUrl = "https://youtu.be/VzSFshENl3I", withPoll = true)
+    assertEquals(listOf("upload-embed", "upload-poll"), draft.formActions)
+    assertNull(VichanPostDraft.parseEmbedUrl("javascript:alert(1)"))
+    assertNull(VichanPostDraft.parseEmbedUrl("https://example.com/" + "a".repeat(200)))
   }
 }

@@ -306,7 +306,9 @@ internal class SitePostPageLoader(
         spoiler = page.spoiler,
         hasFiles = page.files.isNotEmpty(),
         boardCode = page.boardCode,
-        threadNo = page.threadNo
+        threadNo = page.threadNo,
+        formActions = page.formActions,
+        checkboxes = page.checkboxes
       )
       view.evaluateJavascript(SitePostPage.onlyOnSite(page.url, script)) { filled ->
         if (filled == "true" && page.files.isNotEmpty()) {

@@ -5,10 +5,12 @@ import com.github.k1rakishou.chan.core.site.SiteConfiguration
 import com.github.k1rakishou.chan.core.site.SiteEndpoints
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanEndpoints
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostDrafts
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanThumbnailUrls
 import com.github.k1rakishou.chan.core.site.limitations.ConstantAttachablesCount
 import com.github.k1rakishou.chan.core.site.limitations.ConstantMaxTotalSizeInfo
 import com.github.k1rakishou.chan.core.site.limitations.PostingLimitationConfig
+import com.github.k1rakishou.chan.core.site.parser.SiteApi
 import com.github.k1rakishou.chan.core.site.sites.vichan.BaseVichanSite
 import com.github.k1rakishou.model.data.board.ChanBoard
 import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
@@ -60,9 +62,17 @@ class SoyjakSt : BaseVichanSite(
   override val urlHandler by lazy { SoyjakStUrlHandler(this) }
   override val endpoints by lazy { SoyjakStEndpoints(this) }
   override val staticBoards = boards
+
+  // The file sizes in the api may be wrong, the end of an image is missing then
+  override val chunkedDownloaderConfig = SiteConfiguration.ChunkedDownloaderConfig(
+    enabled = false,
+    siteSendsCorrectFileSizeInBytes = false
+  )
+  override val api: SiteApi by lazy { SoyjakStApi(this) }
+  val postDrafts = VichanPostDrafts()
   override val actions: SiteActions by lazy {
     // The captcha of the site is its own and changes often, and CloudFlare may want to check the browser when posting
-    VichanFormActions(this, postsOnSitePage = true)
+    VichanFormActions(this, postsOnSitePage = true, postDrafts = postDrafts)
   }
 
   // The real limits are unknown, the site will complain if there is too much

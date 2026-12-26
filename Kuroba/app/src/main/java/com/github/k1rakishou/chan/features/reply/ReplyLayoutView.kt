@@ -34,6 +34,8 @@ import com.github.k1rakishou.chan.features.gigglegrid.voice.VoiceRecorderControl
 import com.github.k1rakishou.chan.features.reply.data.ReplyFileAttachable
 import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutState
 import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutVisibility
+import com.github.k1rakishou.chan.features.reply.left.VichanEmbedComposerController
+import com.github.k1rakishou.chan.features.reply.left.VichanReplyButton
 import com.github.k1rakishou.chan.features.search.remotemedia.ImageSearchController
 import com.github.k1rakishou.chan.ui.compose.providers.ComposeEntrypoint
 import com.github.k1rakishou.chan.ui.controller.FloatingListMenuController
@@ -58,6 +60,7 @@ import com.github.k1rakishou.model.data.descriptor.PostDescriptor
 import com.github.k1rakishou.model.data.post.ChanPost
 import com.github.k1rakishou.v2.KurobaSettings
 import com.github.k1rakishou.v2.parameters.ReplyMode
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.HttpUrl
@@ -365,6 +368,31 @@ class ReplyLayoutView @JvmOverloads constructor(
         selectedFlags = state.flags,
         loadFlags = { features.flags(boardFeatures) },
         onSelectionChanged = { flags -> state.updateFlags(flags) }
+      )
+    }
+
+    hideKeyboard()
+    replyLayoutCallbacks.presentController(controller)
+  }
+
+  override fun showVichanController(button: VichanReplyButton, replyLayoutState: ReplyLayoutState) {
+    val draftFlow = replyLayoutState.vichanPostDraft
+      ?: return
+
+    val controller = when (button) {
+      VichanReplyButton.Oekaki -> OekakiController(
+        context = context,
+        onDrawn = { file -> replyLayoutState.attachGeneratedFile(file) }
+      )
+      VichanReplyButton.Voice -> VoiceRecorderController(
+        context = context,
+        maxFileBytes = MAX_VOICE_FILE_BYTES,
+        onRecorded = { file -> replyLayoutState.attachGeneratedFile(file) }
+      )
+      VichanReplyButton.Embed -> VichanEmbedComposerController(
+        context = context,
+        initialValue = draftFlow.value.embedUrl.ifEmpty { null },
+        onChanged = { url -> draftFlow.update { draft -> draft.copy(embedUrl = url.orEmpty()) } }
       )
     }
 
@@ -802,6 +830,7 @@ class ReplyLayoutView @JvmOverloads constructor(
   }
 
   companion object {
+    private const val MAX_VOICE_FILE_BYTES = 8L * 1024 * 1024
     private const val ACTION_DELETE_THIS_FILE = 1
     private const val ACTION_DELETE_SELECTED_FILES = 2
     private const val ACTION_REMOVE_SELECTED_FILES_FILE_NAME = 3

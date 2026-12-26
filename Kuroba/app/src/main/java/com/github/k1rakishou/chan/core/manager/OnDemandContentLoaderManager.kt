@@ -60,8 +60,15 @@ class OnDemandContentLoaderManager(
         activeLoaders[chanDescriptor] = hashMapOf()
       }
 
-      if (activeLoaders[chanDescriptor]!!.containsKey(postDescriptor)) {
-        return@write null
+      val activeLoader = activeLoaders[chanDescriptor]!![postDescriptor]
+      if (activeLoader != null) {
+        if (activeLoader.catalogMode == catalogMode) {
+          return@write null
+        }
+
+        // The original post may still be bound in the catalog when its thread is opened (and the other way around)
+        loaders.forEach { loader -> loader.cancelLoading(activeLoader) }
+        activeLoader.disposeAll()
       }
 
       val postLoaderData = PostLoaderData(catalogMode, postDescriptor)
