@@ -8,6 +8,8 @@ import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakStApi
 import com.github.k1rakishou.chan.features.view.media.element.UnsupportedMediaView
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm.PostRequest
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm.SendResult
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
 import com.github.k1rakishou.common.CookieBuilder
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
@@ -77,9 +79,33 @@ class SitePostPageTest {
       SitePostForm.Captcha("2", "Type the name:"),
       SitePostForm.parseState("""{"state":"captcha","image":"2","hint":" Type\n the name: "}""")
     )
-    assertEquals("Wrong captcha", SitePostForm.parseError("""{"error":"Wrong captcha"}"""))
-    assertEquals("a b", SitePostForm.parseError("""{"error":"\u202e a\u200b\nb "}"""))
-    assertNull(SitePostForm.parseError("null"))
+  }
+
+  @Test
+  fun `state of the sent post`() {
+    assertEquals(
+      SitePostForm.SendState(PostRequest.Rejected, message = "a b", error = "Wrong captcha"),
+      SitePostForm.parseSendState("""{"request":"rejected","message":"\u202e a\u200b\nb ","error":"Wrong captcha"}""")
+    )
+    assertEquals(
+      SitePostForm.SendState(PostRequest.NotSent, message = null, error = null),
+      SitePostForm.parseSendState("null")
+    )
+  }
+
+  @Test
+  fun `a message of the page doesn't mean that the post was not sent`() {
+    // It must not be possible to send it twice
+    assertEquals(SendResult.Waiting, SitePostForm.sendResult(PostRequest.Pending, "New rules!", null, 60_000L))
+    assertEquals(SendResult.Unknown("New rules!"), SitePostForm.sendResult(PostRequest.Unknown, "New rules!", null, 5_000L))
+    // The request may be sent right after the message
+    assertEquals(SendResult.Waiting, SitePostForm.sendResult(PostRequest.NotSent, "New rules!", null, 100L))
+
+    assertEquals(SendResult.Failed("Too long"), SitePostForm.sendResult(PostRequest.NotSent, "Too long", null, 5_000L))
+    assertEquals(SendResult.Failed("Flood"), SitePostForm.sendResult(PostRequest.Rejected, "New rules!", "Flood", 0L))
+    assertEquals(SendResult.Waiting, SitePostForm.sendResult(PostRequest.Rejected, null, null, 0L))
+    assertEquals(SendResult.Failed(null), SitePostForm.sendResult(PostRequest.Rejected, null, null, 5_000L))
+    assertEquals(SendResult.Waiting, SitePostForm.sendResult(PostRequest.NotSent, null, null, 60_000L))
   }
 
   @Test

@@ -540,6 +540,7 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_open_page">Use the page of the site</string>
     <string name="flow_captcha_page_needed">This has to be done on the page of the site</string>
     <string name="flow_captcha_no_answer">The site didn\'t answer. Check whether the post was sent before trying again.</string>
+    <string name="flow_captcha_post_rejected">The site didn\'t accept the post</string>
     <string name="flow_captcha_navigation_blocked">The page tried to open another site (%1$s), it was blocked</string>
     <string name="flow_captcha_site_says">The site says:\n%1$s</string>
     <string name="flow_captcha_error">%1$s\n\nTap here to try again.</string>

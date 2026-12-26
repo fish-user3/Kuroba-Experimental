@@ -184,12 +184,17 @@ class FlowCaptchaLayout(
 
     removeCaptchaViews()
     // The page has to be visible for its scripts to work, it's covered by the form
-    val frame = FrameLayout(context)
+    val frame = SitePageFrame(context)
     captchaViews += frame
-    container.addView(frame, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    // Only the frame gets smaller when there is not enough space (because of the keyboard), never the buttons
+    container.addView(
+      frame,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    )
 
     val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP, frame)
     val pageHeight = webView.layoutParams.height
+    frame.webView = webView
     webView.setBackgroundColor(Color.WHITE)
 
     val pageButtons = LinearLayout(context)
@@ -222,8 +227,9 @@ class FlowCaptchaLayout(
       statusView.visibility = if (isPage) VISIBLE else GONE
       pageButtons.visibility = statusView.visibility
       val height = if (isPage) pageHeight else formView.minimumHeight
-      if (webView.layoutParams.height != height) {
-        webView.layoutParams = webView.layoutParams.apply { this.height = height }
+      if (frame.webViewHeight != height) {
+        frame.webViewHeight = height
+        frame.requestLayout()
       }
     }
 
@@ -390,6 +396,24 @@ class FlowCaptchaLayout(
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
       tokenDeferred.completeExceptionally(IOException("WebView crashed"))
       return true
+    }
+  }
+
+  /**
+   * The bottom of the page must not be cut off when there is less space than it wants
+   * */
+  private class SitePageFrame(context: Context) : FrameLayout(context) {
+    var webView: WebView? = null
+    var webViewHeight = 0
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      val maxHeight = when (MeasureSpec.getMode(heightMeasureSpec)) {
+        MeasureSpec.UNSPECIFIED -> Int.MAX_VALUE
+        else -> MeasureSpec.getSize(heightMeasureSpec)
+      }
+      webView?.layoutParams?.height = webViewHeight.coerceAtMost(maxHeight)
+
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
   }
 

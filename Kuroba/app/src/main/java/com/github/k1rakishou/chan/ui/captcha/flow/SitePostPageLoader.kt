@@ -60,6 +60,9 @@ internal class SitePostPageLoader(
   private var filesState = if (page.files.isEmpty()) FilesState.Added else FilesState.Waiting
   private var shownImageId: String? = null
   private var sentAt = 0L
+  private var sendMessage: String? = null
+  private var sendRequest = SitePostForm.PostRequest.NotSent
+  private var sendStateSince = 0L
   private var sentWithoutCaptcha = false
   private var siteError: String? = null
   private var stateSince = 0L
@@ -114,30 +117,40 @@ internal class SitePostPageLoader(
     }
 
     sentAt = SystemClock.elapsedRealtime()
+    sendMessage = null
+    sendRequest = SitePostForm.PostRequest.NotSent
+    sendStateSince = sentAt
     siteError = null
     nativeForm.showMessage(getString(R.string.flow_captcha_sending))
 
     pageScope?.launch {
       val entered = captchaText == null || evaluate(SitePostForm.enterTextScript(captchaText))
-      if (!entered || !evaluate(SitePostForm.SEND_SCRIPT)) {
+      if (!entered || !clickSend()) {
         sentAt = 0L
         usePage(getString(R.string.flow_captcha_page_needed))
       }
     }
   }
 
+  private suspend fun clickSend(): Boolean {
+    val startTime = SystemClock.elapsedRealtime()
+
+    while (SystemClock.elapsedRealtime() - startTime < SEND_BUTTON_WAIT_TIME_MS) {
+      val clicked = evaluateForString(SitePostForm.SEND_SCRIPT)?.trim('"')
+      if (clicked != SitePostForm.SEND_BUTTON_DISABLED) {
+        return clicked == "true"
+      }
+      delay(FORM_INTERVAL_MS)
+    }
+
+    return false
+  }
+
   private suspend fun updateNativeForm() {
     val now = SystemClock.elapsedRealtime()
 
     if (sentAt > 0L) {
-      val error = SitePostForm.parseError(evaluateForString(SitePostForm.TAKE_ERROR_SCRIPT))
-      if (error != null && !pageOnly) {
-        onSiteError(error)
-      } else if (now - sentAt > SEND_TIMEOUT_MS) {
-        sentAt = 0L
-        // It must not be sent again without the user knowing
-        usePage(getString(R.string.flow_captcha_no_answer))
-      }
+      updateSending()
       return
     }
 
@@ -194,6 +207,68 @@ internal class SitePostPageLoader(
       }
       is SitePostForm.Captcha -> showCaptcha(state)
     }
+  }
+
+  private suspend fun updateSending() {
+    val sendingSince = sentAt
+    val state = SitePostForm.parseSendState(evaluateForString(SitePostForm.TAKE_SEND_STATE_SCRIPT))
+    if (sentAt != sendingSince || pageOnly) {
+      return
+    }
+
+    // The script knows nothing about requests of other frames and pages
+    val isSentByOther = lastBackgroundPostTime >= sentAt || formSubmitted
+    val request = if (state.request == SitePostForm.PostRequest.NotSent && isSentByOther) {
+      SitePostForm.PostRequest.Pending
+    } else {
+      state.request
+    }
+
+    state.message?.let { message -> onMessageWhileSending(message) }
+    if (request != sendRequest) {
+      sendRequest = request
+      sendStateSince = SystemClock.elapsedRealtime()
+    }
+
+    if (request == SitePostForm.PostRequest.NotSent && isPageNeeded()) {
+      // Nothing is sent until CloudFlare has checked the browser, the page is shown because of the state of the form
+      sentAt = 0L
+      return
+    }
+
+    val now = SystemClock.elapsedRealtime()
+    when (val sendResult = SitePostForm.sendResult(request, sendMessage, state.error, now - sendStateSince)) {
+      SitePostForm.SendResult.Waiting -> {
+        val timeout = if (state.request == SitePostForm.PostRequest.Pending) UPLOAD_TIMEOUT_MS else SEND_TIMEOUT_MS
+        if (now - sentAt > timeout) {
+          onNoAnswer(sendMessage)
+        }
+      }
+      is SitePostForm.SendResult.Failed -> {
+        onSiteError(sendResult.message ?: getString(R.string.flow_captcha_post_rejected))
+      }
+      is SitePostForm.SendResult.Unknown -> onNoAnswer(sendResult.message)
+    }
+  }
+
+  private suspend fun isPageNeeded(): Boolean {
+    return SitePostForm.parseState(evaluateForString(SitePostForm.STATE_SCRIPT)) == SitePostForm.NeedsPage
+  }
+
+  private fun onMessageWhileSending(message: String) {
+    if (message != sendMessage) {
+      sendMessage = message
+      sendStateSince = SystemClock.elapsedRealtime()
+    }
+  }
+
+  /**
+   * It must not be sent again without the user knowing
+   * */
+  private fun onNoAnswer(message: String?) {
+    sentAt = 0L
+    val siteText = message?.let { text -> getString(R.string.flow_captcha_site_says, text) }
+    usePage(listOfNotNull(siteText, getString(R.string.flow_captcha_no_answer)).joinToString(separator = "\n\n"))
   }
 
   private suspend fun showCaptcha(captcha: SitePostForm.Captcha) {
@@ -561,7 +636,12 @@ internal class SitePostPageLoader(
     override fun onJsAlert(view: WebView, url: String, message: String?, result: JsResult): Boolean {
       // Vichan shows errors like this
       if (isSitePage(url)) {
-        onSiteError(SitePostForm.cleanError(message.orEmpty()))
+        val text = SitePostForm.cleanError(message.orEmpty())
+        if (sentAt > 0L && !pageOnly) {
+          onMessageWhileSending(text)
+        } else {
+          onSiteError(text)
+        }
       }
 
       result.confirm()
@@ -613,6 +693,8 @@ internal class SitePostPageLoader(
     private const val NO_CAPTCHA_TIME_MS = 5_000L
     private const val CAPTCHA_LOAD_TIME_MS = 20_000L
     private const val SEND_TIMEOUT_MS = 90_000L
+    private const val SEND_BUTTON_WAIT_TIME_MS = 25_000L
+    private const val UPLOAD_TIMEOUT_MS = 300_000L
     private val WRONG_CAPTCHA_REGEX = Regex("captcha|verif", RegexOption.IGNORE_CASE)
     private const val NEW_THREAD_REDIRECT_TIME_MS = 15_000L
     private const val MAX_BLOCKED_PAGES = 3

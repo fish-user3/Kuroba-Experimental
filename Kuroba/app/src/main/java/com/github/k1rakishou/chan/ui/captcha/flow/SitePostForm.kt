@@ -30,6 +30,36 @@ sealed interface SitePostForm {
    * */
   data class Captcha(val imageId: String, val hint: String) : SitePostForm
 
+  /**
+   * What is known about the request with the post
+   * */
+  enum class PostRequest {
+    NotSent,
+    Pending,
+
+    /** The site has answered that there is no new post */
+    Rejected,
+
+    /** It has ended but there is no usable answer, the post may have been created */
+    Unknown
+  }
+
+  /**
+   * @param message of the window that the page has shown (or null)
+   * @param error is from the answer to the request (or null)
+   * */
+  data class SendState(val request: PostRequest, val message: String?, val error: String?)
+
+  sealed interface SendResult {
+    data object Waiting : SendResult
+
+    /** There is no new post, so it's safe to send it again */
+    data class Failed(val message: String?) : SendResult
+
+    /** The post must not be sent again without the user knowing */
+    data class Unknown(val message: String?) : SendResult
+  }
+
   companion object {
     const val MAX_IMAGE_SIDE = 1200
     private const val MAX_HINT_LENGTH = 200
@@ -60,8 +90,13 @@ sealed interface SitePostForm {
   if (!image || !input || !button) { return { state: 'page' }; }
   if (!visible(input)) { return { state: window.__kurobaCaptchaRequested ? 'loading' : 'not_requested' }; }
   if (!image.getAttribute('src') || !image.complete || !image.naturalWidth) { return { state: 'loading' }; }
-  if (window.__kurobaImageSrc !== image.src) {
-    window.__kurobaImageSrc = image.src;
+  // There is some other image without an id while the next captcha is loading
+  var guid = box.querySelector('input[name="guid"]');
+  if (guid && !guid.value) { return { state: 'loading' }; }
+  // The image is also changed after tapping it, but it's still the same captcha
+  var captchaId = guid ? guid.value : image.src;
+  if (window.__kurobaCaptchaId !== captchaId) {
+    window.__kurobaCaptchaId = captchaId;
     window.__kurobaImageNo = (window.__kurobaImageNo || 0) + 1;
   }
   var hint = box.querySelector('.captcha-div p');
@@ -73,7 +108,7 @@ sealed interface SitePostForm {
 (function() {
   var isShown = document.querySelector('.kuroba-form input[name="captcha_text"]').getClientRects().length > 0;
   window.__kurobaCaptchaRequested = true;
-  window.__kurobaImageSrc = null;
+  window.__kurobaCaptchaId = null;
   document.querySelector(isShown ? '#new-captcha-button' : '#show-captcha-button').click();
   return true;
 })();
@@ -93,10 +128,72 @@ sealed interface SitePostForm {
 })();
 """
 
+    // The site disables the button until it knows whether the browser has to be checked
+    const val SEND_BUTTON_DISABLED = "disabled"
+
+    /**
+     * The result is "true", "false" or [SEND_BUTTON_DISABLED]
+     * */
     const val SEND_SCRIPT = """
 (function() {
   var send = document.querySelector('.kuroba-form input[type="submit"], .kuroba-form button[type="submit"]');
-  if (!send || send.disabled) { return false; }
+  if (!send) { return false; }
+  if (send.disabled) { return '$SEND_BUTTON_DISABLED'; }
+  window.__kurobaPost = { request: 'not_sent' };
+  if (!window.__kurobaWatchingPosts) {
+    window.__kurobaWatchingPosts = true;
+    var isPost = function(method, url) {
+      try {
+        return String(method).toUpperCase() === 'POST' && /\/post\.php${'$'}/.test(new URL(url, location.href).pathname);
+      } catch (error) { return false; }
+    };
+    var onAnswer = function(post, text, status, cloudflare) {
+      var answer = null;
+      try { answer = JSON.parse(text); } catch (error) { }
+      var redirect = answer && !answer.error && /#q?(\d+)${'$'}/.exec(String(answer.redirect || ''));
+      if (answer && (answer.id || redirect)) {
+        window.__kurobaPostedNo = String(answer.id || redirect[1]);
+      } else if (cloudflare === 'challenge' || status === 405) {
+        // The browser or the captcha has to be checked first
+        post.request = 'rejected';
+      } else if (answer && (answer.error || answer.banned)) {
+        post.error = typeof answer.error === 'string' ? answer.error.slice(0, 1000) : '';
+        post.request = 'rejected';
+      } else {
+        post.request = 'unknown';
+      }
+    };
+    var xhr = XMLHttpRequest.prototype, open = xhr.open, sendRequest = xhr.send, realFetch = window.fetch;
+    xhr.open = function(method, url) {
+      this.__kurobaIsPost = isPost(method, url);
+      return open.apply(this, arguments);
+    };
+    xhr.send = function() {
+      if (this.__kurobaIsPost) {
+        var post = window.__kurobaPost;
+        post.request = 'pending';
+        this.addEventListener('loadend', function() {
+          var isText = this.responseType === '' || this.responseType === 'text';
+          var text = isText ? this.responseText : JSON.stringify(this.response);
+          onAnswer(post, text, this.status, this.getResponseHeader('cf-mitigated'));
+        });
+      }
+      return sendRequest.apply(this, arguments);
+    };
+    window.fetch = function(input, init) {
+      var result = realFetch.apply(window, arguments);
+      if (isPost((init && init.method) || (input && input.method), (input && input.url) || input)) {
+        var post = window.__kurobaPost;
+        post.request = 'pending';
+        result.then(function(response) {
+          return response.clone().text().then(function(text) {
+            onAnswer(post, text, response.status, response.headers.get('cf-mitigated'));
+          });
+        }).catch(function() { post.request = 'unknown'; });
+      }
+      return result;
+    };
+  }
   send.click();
   return true;
 })();
@@ -105,16 +202,21 @@ sealed interface SitePostForm {
     /**
      * Vichan has its own window instead of the one of the browser. It's closed and the text of it is returned.
      * */
-    const val TAKE_ERROR_SCRIPT = """
+    const val TAKE_SEND_STATE_SCRIPT = """
 (function() {
+  var post = window.__kurobaPost || {};
+  var state = { request: post.request || '', error: post.error || '', message: '' };
   var message = document.querySelector('#alert_message');
-  if (!message || !message.getClientRects().length) { return null; }
-  var text = message.textContent.slice(0, 1000);
+  if (!message || !message.getClientRects().length) { return state; }
+  state.message = message.textContent.slice(0, 1000);
   var close = document.querySelector('#alert_close, #alert_handler .alert_button');
   if (close) { close.click(); } else { message.remove(); }
-  return { error: text };
+  return state;
 })();
 """
+
+    // The page may show its message a bit before or after the request
+    private const val MESSAGE_WAIT_TIME_MS = 2_000L
 
     fun enterTextScript(text: String): String {
       return """
@@ -171,8 +273,42 @@ sealed interface SitePostForm {
       }
     }
 
-    fun parseError(json: String?): String? {
-      return parseObject(json)?.text("error")?.let { error -> cleanError(error) }?.takeIf { it.isNotEmpty() }
+    fun parseSendState(json: String?): SendState {
+      val state = parseObject(json)
+        ?: return SendState(PostRequest.NotSent, message = null, error = null)
+
+      return SendState(
+        request = when (state.text("request")) {
+          "pending" -> PostRequest.Pending
+          "rejected" -> PostRequest.Rejected
+          "unknown" -> PostRequest.Unknown
+          else -> PostRequest.NotSent
+        },
+        message = cleanError(state.text("message")).takeIf { it.isNotEmpty() },
+        error = cleanError(state.text("error")).takeIf { it.isNotEmpty() }
+      )
+    }
+
+    /**
+     * Pages also show messages that have nothing to do with the post, so a message alone doesn't mean that the post
+     * wasn't created.
+     * @param message the last one since the post was sent
+     * @param stateTime since the last change of [request] or [message]
+     * */
+    fun sendResult(request: PostRequest, message: String?, error: String?, stateTime: Long): SendResult {
+      return when (request) {
+        PostRequest.Pending -> SendResult.Waiting
+        PostRequest.Rejected -> when {
+          error != null -> SendResult.Failed(error)
+          message != null || stateTime >= MESSAGE_WAIT_TIME_MS -> SendResult.Failed(message)
+          else -> SendResult.Waiting
+        }
+        PostRequest.Unknown -> if (stateTime >= MESSAGE_WAIT_TIME_MS) SendResult.Unknown(message) else SendResult.Waiting
+        // Something on the page didn't let the post be sent
+        PostRequest.NotSent -> {
+          if (message != null && stateTime >= MESSAGE_WAIT_TIME_MS) SendResult.Failed(message) else SendResult.Waiting
+        }
+      }
     }
 
     fun cleanError(text: String): String = cleanText(text, MAX_ERROR_LENGTH)

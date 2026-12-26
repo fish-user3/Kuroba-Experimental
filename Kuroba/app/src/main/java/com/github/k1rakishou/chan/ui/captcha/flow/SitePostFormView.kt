@@ -64,7 +64,8 @@ internal class SitePostFormView(
       }
       return@setOnTouchListener true
     }
-    addView(imageView, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+    // Gets smaller when there is not enough space (because of the keyboard), the buttons must always be visible
+    addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 1f))
 
     input.isSingleLine = true
     input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
