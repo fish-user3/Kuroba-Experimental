@@ -2,6 +2,7 @@ package com.github.k1rakishou.chan.core.site.sites.chan4
 
 import android.text.SpannableStringBuilder
 import android.text.TextUtils
+import android.webkit.MimeTypeMap
 import androidx.core.text.set
 import com.github.k1rakishou.chan.core.manager.ReplyManager
 import com.github.k1rakishou.chan.core.repository.BoardFlagInfoRepository
@@ -161,13 +162,16 @@ class Chan4ReplyCall(
       "image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7")
     requestBuilder.addHeader("Accept-Language", "en-US,en;q=0.5")
     requestBuilder.addHeader("Content-Type", "multipart/form-data; boundary=${boundary}")
-    requestBuilder.addHeader("Origin", "https://boards.4chan.org")
+    requestBuilder.addHeader("Origin", BOARDS_ORIGIN)
     requestBuilder.addHeader("Connection", "Keep-Alive")
-    requestBuilder.addHeader("Referer", replyUrl.toString())
-    requestBuilder.addHeader("Cookie", readCookies(replyUrl))
+    // The post form is on boards.4chan.org, it must not contradict the origin
+    requestBuilder.addHeader("Referer", "$BOARDS_ORIGIN/")
+    readCookies(replyUrl)
+      .takeIf { cookies -> cookies.isNotEmpty() }
+      ?.let { cookies -> requestBuilder.addHeader("Cookie", cookies) }
     requestBuilder.addHeader("Sec-Fetch-Dest", "document")
     requestBuilder.addHeader("Sec-Fetch-Mode", "navigate")
-    requestBuilder.addHeader("Sec-Fetch-Site", "none")
+    requestBuilder.addHeader("Sec-Fetch-Site", "same-site")
     requestBuilder.addHeader("Sec-Fetch-User", "?1")
 
     site.requestModifier.modifyHttpCall(this, requestBuilder)
@@ -340,7 +344,9 @@ class Chan4ReplyCall(
     replyFile: ReplyFile,
     replyFileMeta: ReplyFileMeta
   ) {
-    val mediaType = "application/octet-stream".toMediaType()
+    val extension = replyFileMeta.fileName.substringAfterLast('.', "").lowercase()
+    val mediaType = (MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream")
+      .toMediaType()
     val fileOnDisk = replyFile.fileOnDisk
 
     val requestBody = if (progressListener == null) {
@@ -388,6 +394,8 @@ class Chan4ReplyCall(
 
   companion object {
     private const val TAG = "Chan4ReplyCall"
+
+    private const val BOARDS_ORIGIN = "https://boards.4chan.org"
 
     private const val PROBABLY_BANNED_TEXT = "banned"
     private const val PROBABLY_WARNED_TEXT = "warned"
