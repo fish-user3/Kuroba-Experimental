@@ -120,6 +120,42 @@ class SitePostPageTest {
   }
 
   @Test
+  fun `soyjak_st is only posted on with its own button`() {
+    val page = page(12)
+    val pageWithOwnButton = SitePostPage(
+      url = page.url,
+      form = SitePostPage.Form.VichanWithOwnButton,
+      boardCode = "soy",
+      threadNo = 12,
+      fields = emptyMap(),
+      files = emptyList(),
+      spoiler = false,
+      cookies = null
+    ) {}
+    assertFalse(page.onlyOnPage)
+    assertTrue(pageWithOwnButton.onlyOnPage)
+    assertTrue(pageWithOwnButton.isPostRequest("https://soyjak.st/post.php".toHttpUrl()))
+
+    fun script(form: SitePostPage.Form) = SitePostPage.fillFormScript(emptyMap(), false, false, "soy", 12L, form = form)
+    assertTrue(script(SitePostPage.Form.VichanWithOwnButton).contains("position: fixed"))
+    assertFalse(script(SitePostPage.Form.Vichan).contains("position: fixed"))
+  }
+
+  @Test
+  fun `the styles are valid`() {
+    listOf(SitePostPage.Form.Vichan, SitePostPage.Form.VichanWithOwnButton).forEach { form ->
+      val script = SitePostPage.fillFormScript(emptyMap(), false, false, "soy", 12L, form = form)
+      val css = script.lines().single { line -> line.contains("html.kuroba-form-only") }
+      var depth = 0
+      css.substring(css.indexOf("html.kuroba-form-only"), css.lastIndexOf("}\"") + 1).forEach { char ->
+        if (char == '{') depth++ else if (char == '}') depth--
+        assertTrue(depth in 0..1)
+      }
+      assertEquals(0, depth)
+    }
+  }
+
+  @Test
   fun `the button is only clicked again when nothing was sent`() {
     assertEquals(SitePostForm.ClickResult.NotSent, SitePostForm.parseClickResult("\"not_sent\""))
     assertEquals(SitePostForm.ClickResult.Blocked, SitePostForm.parseClickResult("\"blocked\""))

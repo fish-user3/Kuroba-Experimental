@@ -39,6 +39,7 @@ import com.github.k1rakishou.chan.utils.openChooseFileDialogAsync
 import com.github.k1rakishou.common.resumeValueSafe
 import com.github.k1rakishou.core_logger.Logger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -58,6 +59,7 @@ class WebDrawingController(
 
   override val title: String = getString(tool.nameId)
   override val closableByClickingOutside = mutableStateOf(false)
+  override val isFullScreen: Boolean = true
 
   override fun onCreate() {
     super.onCreate()
@@ -140,6 +142,8 @@ class WebDrawingController(
   @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
   private fun createWebView(): WebView {
     val newWebView = WebView(context)
+    // "height: 100%" is 0 on the pages otherwise, JS Paint has no place to draw on then
+    newWebView.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
     newWebView.settings.apply {
       javaScriptEnabled = true
@@ -165,7 +169,20 @@ class WebDrawingController(
     }
 
     // The pages choose the size of the canvas and need to know their own one for that
-    newWebView.doOnLayout { newWebView.loadUrl(tool.url) }
+    newWebView.doOnLayout {
+      controllerScope.launch {
+        // There is only a bit of space left until the keyboard of the reply form is gone
+        withTimeoutOrNull(KEYBOARD_TIMEOUT_MS) {
+          while (globalWindowInsetsManager.isKeyboardOpened) {
+            delay(KEYBOARD_CHECK_INTERVAL_MS)
+          }
+          delay(KEYBOARD_CHECK_INTERVAL_MS)
+        }
+        if (webView === newWebView) {
+          newWebView.loadUrl(tool.url)
+        }
+      }
+    }
     return newWebView
   }
 
@@ -288,6 +305,8 @@ class WebDrawingController(
 
   companion object {
     private const val TAG = "WebDrawingController"
+    private const val KEYBOARD_TIMEOUT_MS = 1_500L
+    private const val KEYBOARD_CHECK_INTERVAL_MS = 50L
     private const val CLOSE_TIMEOUT_MS = 2_000L
     private const val EXPORT_TIMEOUT_MS = 30_000L
   }

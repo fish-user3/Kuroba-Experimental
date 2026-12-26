@@ -26,6 +26,9 @@ class YoutubePlayerView(
 ) : WebView(context) {
 
   init {
+    // "height: 100%" is 0 on the page otherwise
+    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
     settings.apply {
       javaScriptEnabled = true
       // The player uses it

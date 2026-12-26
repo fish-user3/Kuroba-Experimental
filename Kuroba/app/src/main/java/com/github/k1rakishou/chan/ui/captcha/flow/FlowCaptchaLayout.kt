@@ -236,8 +236,9 @@ class FlowCaptchaLayout(
   }
 
   override suspend fun awaitPostOnSitePage(page: SitePostPage): SitePostPage.Result {
-    val pageMessage = when (page.files.size) {
-      0 -> getString(R.string.flow_captcha_post_on_site)
+    val pageMessage = when {
+      page.form.sentByOwnButton -> getString(R.string.flow_captcha_own_button)
+      page.files.isEmpty() -> getString(R.string.flow_captcha_post_on_site)
       else -> getString(R.string.flow_captcha_post_on_site_with_files, page.files.size)
     }
 
@@ -285,7 +286,11 @@ class FlowCaptchaLayout(
       openPageButton.visibility = formView.visibility
       statusView.visibility = if (isPage) VISIBLE else GONE
       pageButtons.visibility = statusView.visibility
-      val height = if (isPage) pageHeight else formView.minimumHeight
+      val height = when {
+        !isPage -> formView.minimumHeight
+        page.form.sentByOwnButton -> dp(OWN_BUTTON_PAGE_HEIGHT_DP).coerceAtMost(pageHeight)
+        else -> pageHeight
+      }
       if (frame.webViewHeight != height) {
         frame.webViewHeight = height
         frame.requestLayout()
@@ -313,6 +318,15 @@ class FlowCaptchaLayout(
       confirmFiles = ::confirmFiles,
       nativeForm = nativeForm,
       onMessage = ::showStatus,
+      onContentHeight = { heightDp ->
+        val height = heightDp
+          ?.let { dp(it.toFloat().coerceAtLeast(OWN_BUTTON_PAGE_HEIGHT_DP)).coerceAtMost(pageHeight) }
+          ?: pageHeight
+        if (frame.webViewHeight != height) {
+          frame.webViewHeight = height
+          frame.requestLayout()
+        }
+      },
       onNavigationBlocked = { host -> showStatus(getString(R.string.flow_captcha_navigation_blocked, host)) }
     )
     loader = currentLoader
@@ -328,7 +342,8 @@ class FlowCaptchaLayout(
     wholePageButton.text = getString(R.string.flow_captcha_whole_page)
     wholePageButton.setOnClickListener { currentLoader.toggleWholePage() }
 
-    listOf(wholePageButton, sendButton).forEach { view ->
+    // The site doesn't accept the post when anything but its own button is used
+    listOfNotNull(wholePageButton, sendButton.takeIf { !page.form.sentByOwnButton }).forEach { view ->
       pageButtons.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
     }
     if (page.form.url != null) {
@@ -493,6 +508,7 @@ class FlowCaptchaLayout(
     private const val MAX_TEXT_LENGTH = 32
     private const val IMAGE_CAPTCHA_LIFETIME_MS = 90_000L
     private const val SITE_PAGE_HEIGHT_DP = 1200f
+    private const val OWN_BUTTON_PAGE_HEIGHT_DP = 120f
     private const val WIDGET_HEIGHT_DP = 560f
     private const val TEXT_CAPTCHA_HEIGHT_DP = 160f
     private const val MAX_SCREEN_HEIGHT_PART = 0.75f

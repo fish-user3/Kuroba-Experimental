@@ -45,6 +45,7 @@ abstract class BaseFloatingComposeController(
 
   open val contentAlignment: Alignment = Alignment.Center
   open val closableByClickingOutside = mutableStateOf(true)
+  open val isFullScreen: Boolean = false
   open val currentlyInvisible = mutableStateOf(false)
   final override val isFloating: Boolean = true
 
@@ -87,7 +88,9 @@ abstract class BaseFloatingComposeController(
             val availableWidth = maxWidth
 
             val horizPadding = remember {
-              if (AppModuleAndroidUtils.isTablet) {
+              if (isFullScreen) {
+                0.dp
+              } else if (AppModuleAndroidUtils.isTablet) {
                 HPADDING_TABLET_COMPOSE
               } else {
                 HPADDING_COMPOSE
@@ -95,7 +98,9 @@ abstract class BaseFloatingComposeController(
             }
 
             val vertPadding = remember {
-              if (AppModuleAndroidUtils.isTablet) {
+              if (isFullScreen) {
+                0.dp
+              } else if (AppModuleAndroidUtils.isTablet) {
                 VPADDING_TABLET_COMPOSE
               } else {
                 VPADDING_COMPOSE
@@ -116,7 +121,7 @@ abstract class BaseFloatingComposeController(
 
             Box(
               modifier = Modifier
-                .widthIn(min = 128.dp, max = maxControllerWidth)
+                .widthIn(min = 128.dp, max = if (isFullScreen) availableWidth else maxControllerWidth)
                 .padding(
                   start = windowInsets.left + horizPadding,
                   end = windowInsets.right + horizPadding,

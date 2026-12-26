@@ -48,6 +48,7 @@ internal class SitePostPageLoader(
   private val confirmFiles: (names: List<String>, onResult: (Boolean) -> Unit) -> Unit,
   private val nativeForm: NativeForm,
   private val onMessage: (String) -> Unit,
+  private val onContentHeight: (heightDp: Int?) -> Unit,
   private val onNavigationBlocked: (String) -> Unit
 ) {
   private val result = CompletableDeferred<SitePostPage.Result>()
@@ -69,6 +70,8 @@ internal class SitePostPageLoader(
   private var stateSince = 0L
   private var prevState: SitePostForm? = null
   private var pageFinished = false
+  private var formFilled = false
+  private var captchaRequested = false
   private var blockedPagesCount = 0
 
   // Are changed on a background thread
@@ -133,6 +136,7 @@ internal class SitePostPageLoader(
 
   fun toggleWholePage() {
     if (isSitePage(webView.url)) {
+      webView.settings.blockNetworkImage = false
       webView.evaluateJavascript(SitePostPage.onlyOnSite(page.url, SitePostPage.TOGGLE_WHOLE_PAGE_SCRIPT), null)
     }
   }
@@ -206,6 +210,74 @@ internal class SitePostPageLoader(
     }
 
     return false
+  }
+
+  /**
+   * Nothing happens when it's already filled
+   * */
+  private fun fillForm(onlyWhen: String = "true", onFilled: (Boolean) -> Unit = {}) {
+    val script = SitePostPage.fillFormScript(
+      fields = page.fields,
+      spoiler = page.spoiler,
+      hasFiles = page.files.isNotEmpty(),
+      boardCode = page.boardCode,
+      threadNo = page.threadNo,
+      formActions = page.formActions,
+      checkboxes = page.checkboxes,
+      form = page.form
+    )
+    webView.evaluateJavascript(SitePostPage.onlyOnSite(page.url, "if ($onlyWhen) { $script }")) { result ->
+      val filled = result == "true"
+      onFilled(filled)
+
+      if (filled) {
+        formFilled = true
+        if (page.files.isNotEmpty()) {
+          attachJob?.cancel()
+          attachJob = pageScope?.launch { attachFiles() }
+        }
+      }
+    }
+  }
+
+  /**
+   * It takes a while until everything on the page is loaded, but only the form is needed
+   * */
+  private suspend fun updatePageForm() {
+    if (!formFilled && !formSubmitted && isSitePage(webView.url)) {
+      fillForm(onlyWhen = SitePostPage.IS_FORM_READY)
+    }
+    if (!page.form.sentByOwnButton) {
+      return
+    }
+
+    updateContentHeight()
+    if (!formFilled) {
+      return
+    }
+
+    when (SitePostForm.parseState(evaluateForString(SitePostForm.STATE_SCRIPT))) {
+      SitePostForm.CaptchaNotRequested -> {
+        if (!captchaRequested) {
+          captchaRequested = true
+          evaluate(SitePostForm.REQUEST_CAPTCHA_SCRIPT)
+        }
+      }
+      // The check of CloudFlare may have images
+      SitePostForm.NeedsPage -> webView.settings.blockNetworkImage = false
+      else -> Unit
+    }
+  }
+
+  private suspend fun updateContentHeight() {
+    val height = evaluateForString(SitePostPage.CONTENT_HEIGHT_SCRIPT)?.toIntOrNull()?.takeIf { height -> height > 0 }
+    // Something else (like the check of CloudFlare) may need all of the space
+    if (height != null || pageFinished) {
+      if (height == null) {
+        webView.settings.blockNetworkImage = false
+      }
+      onContentHeight(height)
+    }
   }
 
   private suspend fun updateNativeForm() {
@@ -390,6 +462,8 @@ internal class SitePostPageLoader(
       webView.settings.javaScriptEnabled = true
       webView.settings.domStorageEnabled = true
       webView.settings.builtInZoomControls = true
+      // Nobody looks at the images of the thread here, the captcha is not loaded like that
+      webView.settings.blockNetworkImage = page.form.sentByOwnButton
       webView.settings.displayZoomControls = false
       webView.webViewClient = SitePageClient()
       webView.webChromeClient = SitePageChromeClient()
@@ -406,8 +480,12 @@ internal class SitePostPageLoader(
         }
         launch {
           while (true) {
-            delay(FORM_INTERVAL_MS)
-            updateNativeForm()
+            delay(if (page.onlyOnPage && !formFilled) FAST_FORM_INTERVAL_MS else FORM_INTERVAL_MS)
+            if (page.onlyOnPage) {
+              updatePageForm()
+            } else {
+              updateNativeForm()
+            }
           }
         }
 
@@ -593,6 +671,8 @@ internal class SitePostPageLoader(
       filesState = if (page.files.isEmpty()) FilesState.Added else FilesState.Waiting
       shownImageId = null
       pageFinished = false
+      formFilled = false
+      captchaRequested = false
 
       if (url != ABOUT_BLANK && shouldBlock(url)) {
         view.stopLoading()
@@ -638,24 +718,10 @@ internal class SitePostPageLoader(
         sentAt = 0L
       }
 
-      val script = SitePostPage.fillFormScript(
-        fields = page.fields,
-        spoiler = page.spoiler,
-        hasFiles = page.files.isNotEmpty(),
-        boardCode = page.boardCode,
-        threadNo = page.threadNo,
-        formActions = page.formActions,
-        checkboxes = page.checkboxes,
-        form = page.form
-      )
-      view.evaluateJavascript(SitePostPage.onlyOnSite(page.url, script)) { filled ->
-        if (sentByForm && filled == "true" && !pageOnly) {
+      fillForm { filled ->
+        if (sentByForm && filled && !pageOnly) {
           // Neither an error nor the post, it must not be sent again without the user knowing
           usePage(getString(R.string.flow_captcha_no_answer))
-        }
-        if (filled == "true" && page.files.isNotEmpty()) {
-          attachJob?.cancel()
-          attachJob = pageScope?.launch { attachFiles() }
         }
       }
     }
@@ -782,6 +848,7 @@ internal class SitePostPageLoader(
     private const val FILE_PART_SIZE = 768 * 1024
     private const val ATTACH_CHECKS = 10
     private const val POLL_INTERVAL_MS = 1000L
+    private const val FAST_FORM_INTERVAL_MS = 150L
     private const val FORM_INTERVAL_MS = 400L
     private const val MAX_PAGE_SEND_CLICKS = 2
     private const val PAGE_SEND_WAIT_TIME_MS = 4_000L

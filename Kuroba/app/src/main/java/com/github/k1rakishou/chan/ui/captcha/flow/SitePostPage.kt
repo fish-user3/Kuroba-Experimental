@@ -31,7 +31,7 @@ class SitePostPage(
    * The poll can only be filled in on the page
    * */
   val onlyOnPage: Boolean
-    get() = POLL_ACTION in formActions || form.url != null
+    get() = POLL_ACTION in formActions || form.url != null || form.sentByOwnButton
 
   /**
    * @param text name of the text field
@@ -39,10 +39,18 @@ class SitePostPage(
    * @param board name of the field with the board, null if it's only in [url]
    * @param url where the form is sent if that's not on the same host as the page. The answer is shown instead of the
    * page then.
+   * @param sentByOwnButton the site only accepts posts when the user has pressed the button of the page
    * */
-  class Form(val text: String, val thread: String, val board: String?, val url: HttpUrl?) {
+  class Form(
+    val text: String,
+    val thread: String,
+    val board: String?,
+    val url: HttpUrl?,
+    val sentByOwnButton: Boolean = false
+  ) {
     companion object {
       val Vichan = Form(text = "body", thread = "thread", board = "board", url = null)
+      val VichanWithOwnButton = Form(text = "body", thread = "thread", board = "board", url = null, sentByOwnButton = true)
     }
   }
 
@@ -155,10 +163,15 @@ class SitePostPage(
 
       return text("error").takeIf { it.isNotBlank() }?.let { error -> Answer.Error(error) } ?: Answer.Unknown
     }
+
+    private const val OWN_BUTTON_HEIGHT = 64
     private const val MAX_FILE_NAME_BYTES = 200
     private const val MAX_EXTENSION_LENGTH = 10
     private val POSTED_URL_REGEX = Regex("/(?:res|thread)/(\\d+)[^/]*$")
     private val gson = Gson()
+
+    // The scripts of the page have been executed
+    const val IS_FORM_READY = "document.readyState === 'complete' || performance.timing.domContentLoadedEventEnd > 0"
 
     // Set by the script below once the site says that the post was accepted (the page is not reloaded in that case)
     const val POSTED_NO_SCRIPT = "String(window.__kurobaPostedNo || '')"
@@ -183,10 +196,40 @@ class SitePostPage(
       html.kuroba-form-only .kuroba-form input[type="submit"], html.kuroba-form-only .kuroba-form input[type="file"],
       html.kuroba-form-only .kuroba-form button { min-height: 44px; }
       html.kuroba-form-only .kuroba-form .passNotice { display: none !important; }
-      html.kuroba-form-only .kuroba-form textarea[name="body"], html.kuroba-form-only .kuroba-form textarea[name="com"]
+      html.kuroba-form-only .kuroba-form textarea[name="body"], html.kuroba-form-only .kuroba-form textarea[name="com"] {
         width: 100% !important; height: 96px !important;
       }
     """.trimIndent()
+
+    // The button is the only thing that has to be used when there is no captcha. The text is above the image, it would
+    // be behind the button or the keyboard otherwise.
+    private val OWN_BUTTON_CSS = """
+      html.kuroba-form-only body { padding-bottom: ${OWN_BUTTON_HEIGHT + 16}px !important; }
+      html.kuroba-form-only .kuroba-form input[type="submit"][name="post"] {
+        position: fixed !important; left: 8px !important; right: 8px !important; bottom: 8px !important; z-index: 1;
+        width: calc(100% - 16px) !important; height: ${OWN_BUTTON_HEIGHT}px !important; margin: 0 !important;
+        font-size: 20px !important; font-weight: bold !important;
+      }
+      html.kuroba-form-only .kuroba-form .captcha-div:not([style*="none"]) {
+        display: flex; flex-direction: column; max-width: calc(100vw - 8px); overflow-x: auto;
+      }
+      html.kuroba-form-only .kuroba-form .captcha-div p { order: -2; }
+      html.kuroba-form-only .kuroba-form .captcha-div input { order: -1; width: 100%; min-height: 44px; }
+      html.kuroba-form-only .kuroba-form .captcha-div img { align-self: flex-start; flex-shrink: 0; }
+    """.trimIndent()
+
+    /**
+     * How much space (in dp) the page needs, 0 if the form is not there or the whole page is shown
+     * */
+    const val CONTENT_HEIGHT_SCRIPT = """
+(function() {
+  var form = document.querySelector('.kuroba-form');
+  if (!form || !document.documentElement.classList.contains('kuroba-form-only')) { return 0; }
+  var popup = document.querySelector('#alert_handler');
+  var isPopupShown = popup && popup.getClientRects().length > 0;
+  return Math.ceil(Math.max(form.getBoundingClientRect().height + $OWN_BUTTON_HEIGHT + 32, isPopupShown ? 320 : 0));
+})();
+"""
 
     /**
      * The url of WebView may already be the one of the next page, so the page has to be checked by the script too
@@ -287,7 +330,7 @@ class SitePostPage(
   window.scrollTo(0, 0);
   return true;
 })(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(boardCode)}, "${threadNo.takeIf { it > 0L } ?: ""}",
-  ${gson.toJson(formActions)}, ${gson.toJson(checkboxes)}, ${gson.toJson(FORM_ONLY_CSS)},
+  ${gson.toJson(formActions)}, ${gson.toJson(checkboxes)}, ${gson.toJson(if (form.sentByOwnButton) "$FORM_ONLY_CSS\n$OWN_BUTTON_CSS" else FORM_ONLY_CSS)},
   ${gson.toJson(mapOf("text" to form.text, "thread" to form.thread, "board" to form.board, "url" to form.url?.toString()))});
       """.trim()
     }

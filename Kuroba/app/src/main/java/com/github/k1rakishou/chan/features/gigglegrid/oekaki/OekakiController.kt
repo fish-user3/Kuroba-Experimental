@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.github.k1rakishou.chan.R
@@ -85,6 +87,7 @@ class OekakiController(
 
   override val title: String = getString(R.string.gigglegrid_oekaki)
   override val closableByClickingOutside = mutableStateOf(false)
+  override val isFullScreen: Boolean = true
 
   override fun onCreate() {
     super.onCreate()
@@ -309,7 +312,7 @@ class OekakiController(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .weight(weight = 1f, fill = false)
+        .weight(1f)
         .verticalScroll(rememberScrollState())
     ) {
       BuildTools()
@@ -338,7 +341,8 @@ class OekakiController(
     Canvas(
       modifier = Modifier
         .align(Alignment.CenterHorizontally)
-        .weight(weight = 1f, fill = false)
+        // The tools get everything that is left
+        .heightIn(max = (LocalConfiguration.current.screenHeightDp * MAX_CANVAS_HEIGHT_PART).dp)
         .aspectRatio(currentDrawing.width.toFloat() / currentDrawing.height)
         .border(1.dp, Color.Gray)
         .pointerInput(currentDrawing) {
@@ -580,6 +584,7 @@ class OekakiController(
     // The site makes the drawings bigger too
     private const val EXPORT_SCALE = 2
     private const val STILL_IMAGE_DELAY = 22
+    private const val MAX_CANVAS_HEIGHT_PART = 0.55f
     private val CANVAS_SIZES = listOf(IntSize(320, 200), IntSize(320, 240), IntSize(240, 240))
 
     private val PALETTE = listOf(

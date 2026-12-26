@@ -71,7 +71,8 @@ class SoyjakSt : BaseVichanSite(
   override val api: SiteApi by lazy { SoyjakStApi(this) }
   val postDrafts = VichanPostDrafts()
   override val actions: SiteActions by lazy {
-    VichanFormActions(this, postDrafts)
+    // "Integrity payload missing" otherwise
+    VichanFormActions(this, postDrafts, sentByOwnButton = true)
   }
 
   // The real limits are unknown, the site will complain if there is too much

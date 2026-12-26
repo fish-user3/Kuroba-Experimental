@@ -51,10 +51,13 @@ import java.util.concurrent.ConcurrentHashMap
  * [VichanActions] for sites that may have a captcha: looks at the actual post form of the site to find out which one.
  * The page of the site is only opened when the post can't be sent without it, for example when CloudFlare wants to check
  * the browser.
+ * @param sentByOwnButton the site only accepts posts when the user has pressed the button of its page, so the page is
+ * always used
  * */
 open class VichanFormActions(
   site: CommonSite,
-  private val postDrafts: VichanPostDrafts
+  private val postDrafts: VichanPostDrafts,
+  private val sentByOwnButton: Boolean = false
 ) : VichanActions(site) {
   private val captchaFlow = VichanCaptchaFlow()
 
@@ -330,7 +333,7 @@ open class VichanFormActions(
 
       val page = SitePostPage.create(
         url = url,
-        form = SitePostPage.Form.Vichan,
+        form = if (sentByOwnButton) SitePostPage.Form.VichanWithOwnButton else SitePostPage.Form.Vichan,
         chanDescriptor = chanDescriptor,
         fields = fields,
         replyManager = site.replyManager,
@@ -355,6 +358,9 @@ open class VichanFormActions(
     }
 
     override suspend fun solveWithoutWindow(chanDescriptor: ChanDescriptor): CaptchaSolution? {
+      if (sentByOwnButton) {
+        return null
+      }
       if (captchaRequests.containsKey(chanDescriptor) || postDrafts.get(chanDescriptor).value.withPoll) {
         return null
       }
@@ -387,7 +393,7 @@ open class VichanFormActions(
 
     override suspend fun solve(chanDescriptor: ChanDescriptor, ui: CaptchaUi): CaptchaSolution {
       val captchaRequest = captchaRequests.remove(chanDescriptor)
-      if (captchaRequest?.onSitePage == true || postDrafts.get(chanDescriptor).value.withPoll) {
+      if (sentByOwnButton || captchaRequest?.onSitePage == true || postDrafts.get(chanDescriptor).value.withPoll) {
         return postOnSitePage(chanDescriptor, ui)
       }
 

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
@@ -96,6 +97,8 @@ class GigglegridSitePageController(
   @SuppressLint("SetJavaScriptEnabled")
   private fun createWebView(): WebView {
     val newWebView = WebView(context)
+    // "height: 100%" is 0 on the page otherwise
+    newWebView.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
     newWebView.settings.apply {
       javaScriptEnabled = true

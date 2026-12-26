@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,7 +70,7 @@ abstract class GigglegridDialogController(context: Context) : BaseFloatingCompos
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .wrapContentHeight()
+        .then(if (isFullScreen) Modifier.fillMaxHeight() else Modifier.wrapContentHeight())
         .consumeClicks()
         .align(Alignment.Center)
         .background(chanTheme.backColorCompose)
