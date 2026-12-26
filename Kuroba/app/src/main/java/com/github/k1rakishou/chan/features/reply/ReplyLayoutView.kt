@@ -30,6 +30,8 @@ import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPollComposerCont
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyState
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridVoiceChatComposerController
 import com.github.k1rakishou.chan.features.gigglegrid.oekaki.OekakiController
+import com.github.k1rakishou.chan.features.drawing.WebDrawingController
+import com.github.k1rakishou.chan.features.drawing.WebDrawingTool
 import com.github.k1rakishou.chan.features.gigglegrid.voice.VoiceRecorderController
 import com.github.k1rakishou.chan.features.reply.data.ReplyFileAttachable
 import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutState
@@ -255,6 +257,7 @@ class ReplyLayoutView @JvmOverloads constructor(
       banDialog = false,
       title = title,
       message = message,
+      neutralButtonText = null,
       neutralButton = null,
       positiveButton = null,
       onDismissListener = onDismissListener
@@ -264,6 +267,7 @@ class ReplyLayoutView @JvmOverloads constructor(
   override fun showBanDialog(
     title: String,
     message: CharSequence?,
+    neutralButtonText: String,
     neutralButton: () -> Unit,
     positiveButton: () -> Unit,
     onDismissListener: (() -> Unit)?
@@ -272,6 +276,7 @@ class ReplyLayoutView @JvmOverloads constructor(
       banDialog = true,
       title = title,
       message = message,
+      neutralButtonText = neutralButtonText,
       neutralButton = neutralButton,
       positiveButton = positiveButton,
       onDismissListener = onDismissListener
@@ -382,6 +387,16 @@ class ReplyLayoutView @JvmOverloads constructor(
     val controller = when (button) {
       VichanReplyButton.Oekaki -> OekakiController(
         context = context,
+        onDrawn = { file -> replyLayoutState.attachGeneratedFile(file) }
+      )
+      VichanReplyButton.Tegaki -> WebDrawingController(
+        context = context,
+        tool = WebDrawingTool.Tegaki,
+        onDrawn = { file -> replyLayoutState.attachGeneratedFile(file) }
+      )
+      VichanReplyButton.JsPaint -> WebDrawingController(
+        context = context,
+        tool = WebDrawingTool.JsPaint,
         onDrawn = { file -> replyLayoutState.attachGeneratedFile(file) }
       )
       VichanReplyButton.Voice -> VoiceRecorderController(
@@ -509,6 +524,7 @@ class ReplyLayoutView @JvmOverloads constructor(
     banDialog: Boolean,
     title: String,
     message: CharSequence?,
+    neutralButtonText: String?,
     neutralButton: (() -> Unit)?,
     positiveButton: (() -> Unit)?,
     onDismissListener: (() -> Unit)?
@@ -544,7 +560,7 @@ class ReplyLayoutView @JvmOverloads constructor(
               dialogId = dialogId,
               titleText = title,
               descriptionText = message,
-              negativeButtonText = appResources.string(R.string.reply_layout_ban_dialog_clear_cookies),
+              negativeButtonText = neutralButtonText ?: appResources.string(R.string.reply_layout_ban_dialog_clear_cookies),
               onNegativeButtonClickListener = { neutralButton?.invoke() },
               positiveButtonText = appResources.string(R.string.ok),
               onPositiveButtonClickListener = { positiveButton?.invoke() },

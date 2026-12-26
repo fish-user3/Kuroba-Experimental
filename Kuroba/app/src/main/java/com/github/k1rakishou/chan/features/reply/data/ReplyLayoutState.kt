@@ -30,6 +30,7 @@ import com.github.k1rakishou.chan.core.site.PostFormatterButton
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostDraft
 import com.github.k1rakishou.chan.core.site.http.ReplyResponse
+import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakSt
 import com.github.k1rakishou.chan.core.usecase.ClearPostingCookies
@@ -195,6 +196,14 @@ class ReplyLayoutState(
 
   val hasSiteSpecificButtons: Boolean
     get() = gigglegridReplyState != null || vichanPostDraft != null
+
+  private val _contentHeight = mutableIntStateOf(0)
+
+  /**
+   * How much place everything in the reply layout that isn't expanded needs, in pixels. 0 if it's not known yet.
+   * */
+  val contentHeight: IntState
+    get() = _contentHeight
 
   val isCatalogMode: Boolean
     get() = threadControllerType == ThreadControllerType.Catalog
@@ -498,6 +507,10 @@ class ReplyLayoutState(
 
   fun insertEmote(slug: String) {
     insertText { text, start, end -> GigglegridReplyText.insertEmote(text, start, end, slug) }
+  }
+
+  fun onContentHeightChanged(height: Int) {
+    _contentHeight.intValue = height
   }
 
   fun insertVote(postNo: Long, up: Boolean) {
@@ -1327,6 +1340,7 @@ class ReplyLayoutState(
     val title = when (banInfo) {
       ReplyResponse.BanInfo.Banned -> appResources.string(R.string.reply_layout_info_title_ban_info)
       ReplyResponse.BanInfo.Warned -> appResources.string(R.string.reply_layout_info_title_warning_info)
+      ReplyResponse.BanInfo.IpRangeBlocked -> appResources.string(R.string.reply_layout_info_title_ip_range_blocked)
     }
 
     val message = if (banMessage.isNotNullNorBlank()) {
@@ -1335,13 +1349,28 @@ class ReplyLayoutState(
       when (banInfo) {
         ReplyResponse.BanInfo.Banned -> appResources.string(R.string.post_service_response_probably_banned)
         ReplyResponse.BanInfo.Warned -> appResources.string(R.string.post_service_response_probably_warned)
+        ReplyResponse.BanInfo.IpRangeBlocked -> appResources.string(R.string.post_service_response_ip_range_blocked)
       }
     }
+
+    // Clearing the cookies would only make it worse when the ip range is blocked: a new session is trusted even less.
+    val canVerifyEmail = banInfo == ReplyResponse.BanInfo.IpRangeBlocked && chanDescriptor.siteDescriptor().is4chan()
 
     showBannedDialog(
       title = title,
       message = message,
-      neutralButton = { clearPostingCookies.perform(chanDescriptor.siteDescriptor()) },
+      neutralButtonText = if (canVerifyEmail) {
+        appResources.string(R.string.reply_layout_ban_dialog_verify_email)
+      } else {
+        appResources.string(R.string.reply_layout_ban_dialog_clear_cookies)
+      },
+      neutralButton = {
+        if (canVerifyEmail) {
+          callbacks.openUrl(Chan4.SIGN_IN_URL)
+        } else {
+          clearPostingCookies.perform(chanDescriptor.siteDescriptor())
+        }
+      },
       positiveButton = {},
       onDismissListener = null
     )
@@ -1500,7 +1529,7 @@ class ReplyLayoutState(
 
     hideDialog()
     collapseReplyLayout()
-    callbacks.onPostedSuccessfully(prevChanDescriptor, newThreadDescriptor)
+    callbacks.onPostedSuccessfully(prevChanDescriptor, newThreadDescriptor, replyResponse.postNo)
 
     Logger.debug(TAG) {
       "onPostedSuccessfully(${prevChanDescriptor}) success, newThreadDescriptor: ${newThreadDescriptor}"
@@ -1531,6 +1560,7 @@ class ReplyLayoutState(
   private fun showBannedDialog(
     title: String,
     message: CharSequence,
+    neutralButtonText: String,
     neutralButton: () -> Unit,
     positiveButton: () -> Unit,
     onDismissListener: (() -> Unit)? = null
@@ -1539,6 +1569,7 @@ class ReplyLayoutState(
       callbacks.showBanDialog(
         title = title,
         message = message,
+        neutralButtonText = neutralButtonText,
         neutralButton = neutralButton,
         positiveButton = positiveButton,
         onDismissListener = onDismissListener
@@ -1573,9 +1604,12 @@ class ReplyLayoutState(
 
     fun hideDialog()
 
+    fun openUrl(url: String)
+
     fun showBanDialog(
       title: String,
       message: CharSequence,
+      neutralButtonText: String,
       neutralButton: () -> Unit,
       positiveButton: () -> Unit,
       onDismissListener: (() -> Unit)? = null
@@ -1592,7 +1626,8 @@ class ReplyLayoutState(
 
     suspend fun onPostedSuccessfully(
       prevChanDescriptor: ChanDescriptor,
-      newThreadDescriptor: ChanDescriptor.ThreadDescriptor
+      newThreadDescriptor: ChanDescriptor.ThreadDescriptor,
+      postNo: Long
     )
 
     fun highlightQuotes(quotes: Set<PostDescriptor>)

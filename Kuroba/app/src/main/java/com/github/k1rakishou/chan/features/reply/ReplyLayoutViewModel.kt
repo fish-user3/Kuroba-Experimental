@@ -218,9 +218,15 @@ class ReplyLayoutViewModel(
     replyLayoutViewCallbacks?.hideDialog()
   }
 
+  override fun openUrl(url: String) {
+    val httpUrl = url.toHttpUrlOrNull() ?: return
+    replyLayoutViewCallbacks?.onWebUrlClick(httpUrl)
+  }
+
   override fun showBanDialog(
     title: String,
     message: CharSequence,
+    neutralButtonText: String,
     neutralButton: () -> Unit,
     positiveButton: () -> Unit,
     onDismissListener: (() -> Unit)?
@@ -228,6 +234,7 @@ class ReplyLayoutViewModel(
     replyLayoutViewCallbacks?.showBanDialog(
       title = title,
       message = message,
+      neutralButtonText = neutralButtonText,
       neutralButton = neutralButton,
       positiveButton = positiveButton,
       onDismissListener = onDismissListener
@@ -265,9 +272,10 @@ class ReplyLayoutViewModel(
 
   override suspend fun onPostedSuccessfully(
     prevChanDescriptor: ChanDescriptor,
-    newThreadDescriptor: ChanDescriptor.ThreadDescriptor
+    newThreadDescriptor: ChanDescriptor.ThreadDescriptor,
+    postNo: Long
   ) {
-    threadListLayoutCallbacks?.onPostedSuccessfully(prevChanDescriptor, newThreadDescriptor)
+    threadListLayoutCallbacks?.onPostedSuccessfully(prevChanDescriptor, newThreadDescriptor, postNo)
   }
 
   override fun highlightQuotes(quotes: Set<PostDescriptor>) {
@@ -874,7 +882,8 @@ class ReplyLayoutViewModel(
 
     suspend fun onPostedSuccessfully(
       prevChanDescriptor: ChanDescriptor,
-      newThreadDescriptor: ChanDescriptor.ThreadDescriptor
+      newThreadDescriptor: ChanDescriptor.ThreadDescriptor,
+      postNo: Long
     )
 
     fun showProgressDialog(title: String)
@@ -901,6 +910,7 @@ class ReplyLayoutViewModel(
     fun showBanDialog(
       title: String,
       message: CharSequence?,
+      neutralButtonText: String,
       neutralButton: () -> Unit,
       positiveButton: () -> Unit,
       onDismissListener: (() -> Unit)? = null
@@ -908,6 +918,7 @@ class ReplyLayoutViewModel(
 
     fun hideDialog()
     fun hideBanDialog()
+    fun onWebUrlClick(url: HttpUrl)
 
     fun onPickLocalMediaButtonClicked()
     fun onReplyLayoutOptionsButtonClicked()

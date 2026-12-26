@@ -86,6 +86,11 @@ class LoadChan4CaptchaUseCase(
     val captchaInfoRawAdapter = moshi.adapter(CaptchaInfoRaw::class.java)
 
     val response = proxiedOkHttpClient.okHttpClient().suspendCall(request)
+
+    siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor())
+      ?.siteSettingsOrNull(Chan4SiteSettings::class.java)
+      ?.storePostingCookie(response.headers)
+
     if (!response.isSuccessful) {
       throw BadStatusResponseException(response.code)
     }

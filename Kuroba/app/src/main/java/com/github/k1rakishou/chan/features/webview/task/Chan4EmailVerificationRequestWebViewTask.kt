@@ -161,7 +161,7 @@ class Chan4EmailVerificationRequestWebViewTask(
         .joinToString { cookie -> "${cookie.key}=${cookie.value.asFormattedToken()}" }
     }
 
-    private const val SIGN_IN_URL = "https://sys.4chan.org/signin"
+    private const val SIGN_IN_URL = Chan4.SIGN_IN_URL
 
     // <h3 class="msg-success">An email containing the verification link will be sent out shortly.</h3>
     private const val VERIFICATION_LINK_SENT_TEXT = "An email containing the verification link will be sent out"

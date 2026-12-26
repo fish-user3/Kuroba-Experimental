@@ -117,6 +117,7 @@ data class KurobaCookie(
 
       var resultValue: String? = null
       var resultExpiration: Expiration? = null
+      var hasMaxAge = false
       var resultPath: String = "/"
 
       for (cookiePart in cookieParts) {
@@ -137,14 +138,21 @@ data class KurobaCookie(
           if (maxAgeSeconds != null) {
             val expirationTimeMillis = currentTime + (maxAgeSeconds * 1000L)
             resultExpiration = Expiration.Time(expirationTimeMillis)
+            hasMaxAge = true
           }
 
           continue
         }
 
         if (key.equals("Expires", ignoreCase = true)) {
+          if (hasMaxAge) {
+            // Max-Age has precedence no matter the order (RFC 6265)
+            continue
+          }
+
           try {
-            val expirationTime = HttpDateFormatter.parseDateTime(value).millis
+            // Old PHP versions send "Mon, 13-Sep-2027 18:18:15 GMT"
+            val expirationTime = HttpDateFormatter.parseDateTime(value.replace('-', ' ')).millis
             resultExpiration = Expiration.Time(expirationTimeMillis = expirationTime)
           } catch (error: Throwable) {
             Logger.error(TAG, error) { "Failed to parse Expires parameter: '${value}'" }

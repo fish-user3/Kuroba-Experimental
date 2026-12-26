@@ -11,6 +11,7 @@ import com.github.k1rakishou.chan.core.concurrency.ThrottlingCoroutineExecutorWi
 import com.github.k1rakishou.chan.core.helper.ChanLoadProgressEvent
 import com.github.k1rakishou.chan.core.helper.ChanLoadProgressNotifier
 import com.github.k1rakishou.chan.core.helper.ChanThreadTicker
+import com.github.k1rakishou.chan.core.helper.NewPostAwaiter
 import com.github.k1rakishou.chan.core.helper.LastViewedPostNoInfoHolder
 import com.github.k1rakishou.chan.core.helper.PostHideHelper
 import com.github.k1rakishou.chan.core.helper.ThumbnailLongtapOptionsHelper
@@ -296,6 +297,7 @@ class ThreadPresenter @Inject constructor(
   private val alreadyCreatedNavElement = AtomicBoolean(false)
   private var currentNormalLoadThreadJob: Job? = null
   private var currentFullLoadThreadJob: Job? = null
+  private var newPostAwaiterJob: Job? = null
 
   var chanThreadLoadingState = ChanThreadLoadingState.Uninitialized
     private set
@@ -2588,12 +2590,30 @@ class ThreadPresenter @Inject constructor(
     threadPresenterCallback?.showThread(threadDescriptor)
   }
 
-  override fun requestNewPostLoad() {
+  override fun requestNewPostLoad(postNo: Long) {
     val chanDescriptor = currentChanDescriptor
     if (isBound && chanDescriptor is ChanDescriptor.ThreadDescriptor) {
-      chanThreadTicker.resetEverythingAndKickTicker()
+      val awaiter = NewPostAwaiter(
+        isPostLoaded = isNewPostLoaded(chanDescriptor, postNo),
+        isThreadOpened = { currentChanDescriptor == chanDescriptor },
+        reload = { chanThreadTicker.resetEverythingAndKickTicker() }
+      )
+
+      newPostAwaiterJob?.cancel()
+      newPostAwaiterJob = launch { awaiter.reloadUntilLoaded() }
+
       pageRequestManager.forceUpdateForBoard(chanDescriptor.boardDescriptor)
     }
+  }
+
+  private fun isNewPostLoaded(threadDescriptor: ChanDescriptor.ThreadDescriptor, postNo: Long): () -> Boolean {
+    if (postNo > 0L) {
+      return { chanThreadManager.findPostByPostNo(threadDescriptor, postNo) != null }
+    }
+
+    // Not all sites tell the number of the new post
+    val oldLastPostNo = chanThreadManager.getLastPost(threadDescriptor)?.postNo()
+    return { chanThreadManager.getLastPost(threadDescriptor)?.postNo() != oldLastPostNo }
   }
 
   override fun onUnhidePostClick(post: ChanPost, inPopup: Boolean) {

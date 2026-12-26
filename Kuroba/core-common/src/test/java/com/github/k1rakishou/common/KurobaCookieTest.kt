@@ -147,4 +147,14 @@ class KurobaCookieTest {
     val kurobaCookie = KurobaCookie.fromRawCookie("A1f7WtKTEeucqZ5hHJ-8-8hAk6FpfnCseUZu157GZKXImcmfpnPBkoFxryyWWSzYWaxZvl8IEzf30Wh1_", "4chan_pass")
     assertEquals(null, kurobaCookie)
   }
+
+  @Test
+  fun `should parse expires with dashes and prefer Max-Age in any order`() {
+    val dashes = KurobaCookie.fromRawCookie("4chan_pass=abc; expires=Mon, 13-Sep-2027 18:18:15 GMT; path=/", "4chan_pass")!!
+    assertEquals("Mon, 13 Sep 2027 18:18:15 GMT", dashes.expirationTimeFormatted())
+
+    val now = System.currentTimeMillis()
+    val maxAge = KurobaCookie.fromRawCookie("a=b; Max-Age=60; expires=Mon, 13 Sep 2027 18:18:15 GMT", "a")!!
+    assert(maxAge.expirationMillis()!! - now in 60_000L..120_000L)
+  }
 }

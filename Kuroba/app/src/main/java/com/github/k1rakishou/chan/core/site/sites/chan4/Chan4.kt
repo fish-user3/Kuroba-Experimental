@@ -108,6 +108,7 @@ class Chan4 : SiteBase(
   companion object {
     const val SITE_NAME = "4chan"
     const val POSTING_COOKIE = "4chan_pass"
+    const val SIGN_IN_URL = "https://sys.4chan.org/signin"
 
     val SITE_DESCRIPTOR = SiteDescriptor.create(SITE_NAME)
   }

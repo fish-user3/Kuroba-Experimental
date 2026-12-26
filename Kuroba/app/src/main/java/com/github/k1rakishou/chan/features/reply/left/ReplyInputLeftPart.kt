@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyButtons
@@ -54,22 +55,14 @@ internal fun ReplyInputLeftPart(
       .collect()
   }
 
-  val attachments: @Composable () -> Unit = {
-    ReplyAttachments(
-      replyLayoutEnabled = replyLayoutEnabled,
-      replyLayoutState = replyLayoutState,
-      replyLayoutViewModel = replyLayoutViewModel,
-      onAttachedMediaClicked = onAttachedMediaClicked,
-      onAttachedMediaLongClicked = onAttachedMediaLongClicked,
-      onRemoveAttachedMediaClicked = onRemoveAttachedMediaClicked,
-      onAttachableSelectionChanged = onAttachableSelectionChanged,
-      onAttachableStatusIconButtonClicked = onAttachableStatusIconButtonClicked
-    )
-  }
-
   Column(
     modifier = Modifier
       .padding(horizontal = 8.dp)
+      .onSizeChanged { size ->
+        if (replyLayoutVisibility != ReplyLayoutVisibility.Expanded) {
+          replyLayoutState.onContentHeightChanged(size.height)
+        }
+      }
   ) {
     if (replyLayoutVisibility == ReplyLayoutVisibility.Expanded) {
       if (replyLayoutState.isCatalogMode) {
@@ -116,6 +109,13 @@ internal fun ReplyInputLeftPart(
 
     Spacer(modifier = Modifier.height(4.dp))
 
+    ReplyFormattingButtons(
+      replyLayoutEnabled = replyLayoutEnabled,
+      replyLayoutState = replyLayoutState
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+
     replyLayoutState.gigglegridReplyState?.let { gigglegridReplyState ->
       GigglegridReplyButtons(
         replyLayoutEnabled = replyLayoutEnabled,
@@ -134,20 +134,19 @@ internal fun ReplyInputLeftPart(
       )
     }
 
-    // Those that have been made with the buttons above must be visible right away
     if (replyLayoutState.hasSiteSpecificButtons) {
-      attachments()
+      Spacer(modifier = Modifier.height(4.dp))
     }
 
-    ReplyFormattingButtons(
+    ReplyAttachments(
       replyLayoutEnabled = replyLayoutEnabled,
-      replyLayoutState = replyLayoutState
+      replyLayoutState = replyLayoutState,
+      replyLayoutViewModel = replyLayoutViewModel,
+      onAttachedMediaClicked = onAttachedMediaClicked,
+      onAttachedMediaLongClicked = onAttachedMediaLongClicked,
+      onRemoveAttachedMediaClicked = onRemoveAttachedMediaClicked,
+      onAttachableSelectionChanged = onAttachableSelectionChanged,
+      onAttachableStatusIconButtonClicked = onAttachableStatusIconButtonClicked
     )
-
-    Spacer(modifier = Modifier.height(4.dp))
-
-    if (!replyLayoutState.hasSiteSpecificButtons) {
-      attachments()
-    }
   }
 }

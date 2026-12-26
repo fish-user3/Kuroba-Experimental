@@ -1201,6 +1201,7 @@ class PostingServiceDelegate(
         val errorMessage = when (result.banInfo) {
           is ReplyResponse.BanInfo.Banned -> getString(R.string.post_service_response_probably_banned)
           is ReplyResponse.BanInfo.Warned -> getString(R.string.post_service_response_probably_warned)
+          is ReplyResponse.BanInfo.IpRangeBlocked -> getString(R.string.post_service_response_ip_range_blocked)
         }
 
         updateChildNotification(chanDescriptor, ChildNotificationInfo.Status.Error(errorMessage))
@@ -1246,6 +1247,7 @@ class PostingServiceDelegate(
             when (replyResponse.banInfo!!) {
               is ReplyResponse.BanInfo.Banned -> getString(R.string.post_service_response_probably_banned)
               is ReplyResponse.BanInfo.Warned -> getString(R.string.post_service_response_probably_warned)
+              is ReplyResponse.BanInfo.IpRangeBlocked -> getString(R.string.post_service_response_ip_range_blocked)
             }
           }
           replyResponse.requireAuthentication -> getString(R.string.post_service_response_authentication_required)

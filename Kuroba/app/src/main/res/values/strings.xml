@@ -550,6 +550,7 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="reply_layout_info_title">Information</string>
     <string name="reply_layout_info_title_ban_info">Ban info</string>
     <string name="reply_layout_info_title_warning_info">Warning info</string>
+    <string name="reply_layout_info_title_ip_range_blocked">IP range blocked</string>
     <string name="reply_layout_reply_modes">Reply modes</string>
     <string name="reply_layout_ignore_reply_cooldowns">Ignore reply cooldowns</string>
     <string name="reply_layout_check_if_post_was_actually_acknowledged_by_4chan">Check if post was actually acknowledged by 4chan</string>
@@ -590,6 +591,7 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="reply_layout_spoiler_flag_updated">Spoiler flag updated</string>
     <string name="reply_layout_error_toast_generic_message">Operation failed. Error: \'%1$s\'</string>
     <string name="reply_layout_ban_dialog_clear_cookies">Clear cookies</string>
+    <string name="reply_layout_ban_dialog_verify_email">Verify email</string>
 
     <string name="layout_reply_files_area_too_many_attachables_text">Too many files to display them all at once (%1$d out of %2$d max). Upload or delete some of them to display the rest.</string>
     <string name="layout_reply_files_area_delete_file_action">Delete this file</string>
@@ -1389,6 +1391,7 @@ If you ever log out or if the passcode expires you will have to change reply mod
     <string name="post_service_processing_count">Processing %1$d replies</string>
     <string name="post_service_response_probably_banned">You are probably banned</string>
     <string name="post_service_response_probably_warned">You are probably warned</string>
+    <string name="post_service_response_ip_range_blocked">Posting from your IP range is blocked</string>
     <string name="post_service_response_authentication_required">Authentication required</string>
     <string name="post_service_response_dvach_antispam_detected">Dvach anti-spam script detected</string>
     <string name="post_service_response_unknown_error">Unknown error</string>
@@ -1929,5 +1932,29 @@ Actual error: \'%1$s\'</string>
     <string name="gigglegrid_oekaki_delete_frame">Delete frame</string>
     <string name="gigglegrid_oekaki_show_previous_frame">Previous frame</string>
     <string name="gigglegrid_oekaki_fps">Frames per second: %1$d</string>
+    <string name="drawing_tegaki">Tegaki</string>
+    <string name="drawing_js_paint">JS Paint</string>
+    <string name="drawing_failed_to_save">Failed to save the drawing</string>
+    <string name="gigglegrid_account_setting">Account</string>
+    <string name="gigglegrid_account_setting_description">Log in, sign up, change the password</string>
+    <string name="gigglegrid_account">%1$s account</string>
+    <string name="gigglegrid_account_log_in">Log in</string>
+    <string name="gigglegrid_account_sign_up">Sign up</string>
+    <string name="gigglegrid_account_log_out">Log out</string>
+    <string name="gigglegrid_account_username">Username</string>
+    <string name="gigglegrid_account_password">Password</string>
+    <string name="gigglegrid_account_current_password">Current password</string>
+    <string name="gigglegrid_account_new_password">New password</string>
+    <string name="gigglegrid_account_show_password">Show password</string>
+    <string name="gigglegrid_account_change_password">Change password</string>
+    <string name="gigglegrid_account_password_changed">The password has been changed</string>
+    <string name="gigglegrid_account_logged_in">Logged in as @%1$s</string>
+    <string name="gigglegrid_account_must_change_password">The site wants you to set a new password before you can go on</string>
+    <string name="gigglegrid_account_bad_username">The username must have 3 to 32 letters, numbers, _ or -</string>
+    <string name="gigglegrid_account_bad_password">The password must have at least %1$d characters</string>
+    <string name="gigglegrid_account_approval_required">New accounts have to be approved by the staff of the site. You can log in after that.</string>
+    <string name="gigglegrid_account_request_pending">The request for @%1$s is waiting for approval. Log in with the password you chose once it is approved.</string>
+    <string name="gigglegrid_account_request_denied">The request for @%1$s was denied</string>
+    <string name="gigglegrid_account_request_denied_note">The request for @%1$s was denied: %2$s</string>
 
 </resources>

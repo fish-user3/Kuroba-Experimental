@@ -52,7 +52,8 @@ import kotlinx.coroutines.flow.combine
 import kotlin.math.roundToInt
 
 
-private val SITE_SPECIFIC_BUTTONS_HEIGHT = 90.dp
+private val MIN_OPENED_HEIGHT = 190.dp
+private val SITE_SPECIFIC_BUTTONS_HEIGHT = 130.dp
 
 @OptIn(ExperimentalMaterialApi::class)
 @Composable
@@ -78,10 +79,12 @@ fun ReplyLayoutBottomSheet(
   val syntheticAttachables = replyLayoutState.syntheticAttachables
 
   val defaultOpenedHeightDp = if (replyAttachables.attachables.isEmpty() && syntheticAttachables.isEmpty()) {
-    190.dp
+    MIN_OPENED_HEIGHT
   } else {
     270.dp
   }
+  val contentHeightPx by replyLayoutState.contentHeight
+
   BoxWithConstraints(
     modifier = modifier,
     contentAlignment = Alignment.BottomCenter
@@ -90,16 +93,14 @@ fun ReplyLayoutBottomSheet(
     val minPositionY = with(density) { (toolbarHeight + windowInsets.top).roundToPx() }
     val maxPositionY = constraints.maxHeight
     val defaultOpenedHeightPx = with(density) {
-      val defaultHeightPx = defaultOpenedHeightDp.roundToPx()
-      if (!replyLayoutState.hasSiteSpecificButtons) {
-        return@with defaultHeightPx
-      }
-
-      // The more there are buttons the more place they need, but it may be a small screen
-      val availableHeightPx = maxPositionY - minPositionY - bottomInsetPx
-      return@with (defaultHeightPx + SITE_SPECIFIC_BUTTONS_HEIGHT.roundToPx())
-        .coerceAtMost(availableHeightPx)
-        .coerceAtLeast(defaultHeightPx)
+      openedHeight(
+        defaultHeight = defaultOpenedHeightDp.roundToPx(),
+        buttonsHeight = if (replyLayoutState.hasSiteSpecificButtons) SITE_SPECIFIC_BUTTONS_HEIGHT.roundToPx() else 0,
+        minHeight = MIN_OPENED_HEIGHT.roundToPx(),
+        contentHeight = contentHeightPx,
+        // It may be a small screen
+        availableHeight = maxPositionY - minPositionY - bottomInsetPx
+      )
     }
 
     val anchors = remember(minPositionY, maxPositionY, bottomInsetPx, defaultOpenedHeightPx) {
@@ -286,6 +287,27 @@ fun ReplyLayoutBottomSheet(
       }
     }
   }
+}
+
+/**
+ * Not higher than what is inside, otherwise there would be an empty space at the bottom.
+ * */
+internal fun openedHeight(
+  defaultHeight: Int,
+  buttonsHeight: Int,
+  minHeight: Int,
+  contentHeight: Int,
+  availableHeight: Int
+): Int {
+  val maxHeight = (defaultHeight + buttonsHeight)
+    .coerceAtMost(availableHeight)
+    .coerceAtLeast(defaultHeight)
+
+  if (contentHeight <= 0) {
+    return maxHeight
+  }
+
+  return contentHeight.coerceIn(minHeight, maxHeight)
 }
 
 @OptIn(ExperimentalMaterialApi::class)

@@ -2,6 +2,8 @@ package com.github.k1rakishou.chan.core.site.sites.chan4
 
 import com.github.k1rakishou.chan.core.site.SiteDependencies
 import com.github.k1rakishou.chan.core.site.settings.SiteSpecificSettings
+import com.github.k1rakishou.common.KurobaCookie
+import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 import com.github.k1rakishou.v2.KurobaInitialSettingsState
 import com.github.k1rakishou.v2.KurobaSettingInfo
@@ -11,6 +13,7 @@ import com.github.k1rakishou.v2.settings.KurobaCookieSetting
 import com.github.k1rakishou.v2.settings.KurobaEnumSetting
 import com.github.k1rakishou.v2.settings.KurobaMoshiSetting
 import com.github.k1rakishou.v2.settings.KurobaStringSetting
+import okhttp3.Headers
 
 class Chan4SiteSettings(
   private val siteDescriptor: SiteDescriptor,
@@ -115,5 +118,41 @@ class Chan4SiteSettings(
       key = KurobaSettingKey.Site.Chan4.EmailVerificationRequestCookies(siteDescriptor.siteName),
       default = ""
     )
+  }
+
+  /**
+   * 4chan recognizes a poster by the 4chan_pass cookie and trusts a new one the least (more captchas, "Posting from
+   * your IP range has been blocked"). It may send the cookie with any response of sys.4chan.org so it must be kept from
+   * all of them, like a browser does. Otherwise every request looks like it was made by somebody new.
+   * */
+  suspend fun storePostingCookie(headers: Headers) {
+    if (!captchaSettings.read().rememberCaptchaCookies) {
+      Logger.d(TAG, "storePostingCookie() rememberCaptchaCookies is false")
+      return
+    }
+
+    val newCookie = parsePostingCookie(headers.values(SET_COOKIE_HEADER))
+    if (newCookie == null) {
+      Logger.debug(TAG) { "storePostingCookie() no usable '${Chan4.POSTING_COOKIE}' cookie in the response" }
+      return
+    }
+
+    Logger.debug(TAG) { "storePostingCookie() storing a new '${Chan4.POSTING_COOKIE}' cookie" }
+    postingCookie.write(newCookie)
+  }
+
+  companion object {
+    private const val TAG = "Chan4SiteSettings"
+    private const val SET_COOKIE_HEADER = "Set-Cookie"
+    private const val DELETED_COOKIE_VALUE = "deleted"
+
+    // The last one wins, like in a browser
+    internal fun parsePostingCookie(setCookieHeaders: List<String>): KurobaCookie? {
+      return setCookieHeaders
+        .lastOrNull { header -> header.trimStart().startsWith("${Chan4.POSTING_COOKIE}=") }
+        ?.let { header -> KurobaCookie.fromRawCookie(header, Chan4.POSTING_COOKIE) }
+        ?.takeIf { cookie -> cookie.value.isNotBlank() && cookie.value != DELETED_COOKIE_VALUE }
+        ?.takeUnless { cookie -> cookie.expired(System.currentTimeMillis()) }
+    }
   }
 }

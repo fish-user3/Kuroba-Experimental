@@ -159,6 +159,9 @@ class ReplyResponse {
   sealed interface BanInfo {
     data object Banned : BanInfo
     data object Warned : BanInfo
+
+    // Not a ban of this user: the site doesn't accept posts from the ip range until the email is verified
+    data object IpRangeBlocked : BanInfo
   }
 
   override fun toString(): String {

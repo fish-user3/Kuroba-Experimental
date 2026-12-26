@@ -14,7 +14,6 @@ import com.github.k1rakishou.chan.features.reply.data.ReplyFileMeta
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.utils.WebViewUrl
 import com.github.k1rakishou.common.AppConstants
-import com.github.k1rakishou.common.KurobaCookie
 import com.github.k1rakishou.common.ModularResult
 import com.github.k1rakishou.common.StringUtils.asFormattedToken
 import com.github.k1rakishou.common.StringUtils.formatToken
@@ -31,7 +30,6 @@ import com.github.k1rakishou.model.data.descriptor.ChanDescriptor.CatalogDescrip
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor.ThreadDescriptor
 import com.github.k1rakishou.v2.KurobaSettings
 import com.github.k1rakishou.v2.parameters.ReplyMode
-import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -176,7 +174,7 @@ class Chan4ReplyCall(
   }
 
   override suspend fun process(response: Response, result: String) {
-    setChan4CaptchaHeader(response.headers)
+    chan4SiteSettings.storePostingCookie(response.headers)
 
     if (kurobaSettings.application.verboseLogs.readBlocking()) {
       Logger.d(TAG, "process() result:")
@@ -316,51 +314,6 @@ class Chan4ReplyCall(
     }
   }
 
-  private suspend fun setChan4CaptchaHeader(headers: Headers) {
-    val chan4CaptchaSettings = chan4SiteSettings.captchaSettings.read()
-    if (!chan4CaptchaSettings.rememberCaptchaCookies) {
-      Logger.d(TAG, "setChan4CaptchaHeader() rememberCaptchaCookies is false")
-      return
-    }
-
-    val wholeCookieHeader = headers
-      .filter { (key, _) -> key.contains(SET_COOKIE_HEADER, ignoreCase = true) }
-      .firstOrNull { (_, value) -> value.startsWith("${Chan4.POSTING_COOKIE}=") }
-      ?.second
-
-    val headersDebugString = headers.joinToString(separator = "|||") { (key, value) -> "${key}=${value}" }
-
-    if (wholeCookieHeader.isNullOrBlank()) {
-      Logger.debug(TAG) {
-        "setChan4CaptchaHeader() response doesn't contain '${SET_COOKIE_HEADER}' header " +
-          "or '${Chan4.POSTING_COOKIE}' cookie (headersDebugString: ${headersDebugString})"
-      }
-
-      return
-    }
-
-    Logger.debug(TAG) {
-      "setChan4CaptchaHeader() wholeCookieHeader='${wholeCookieHeader.asFormattedToken()}'"
-    }
-
-    // fromRawCookie() expects the whole Set-Cookie header value ("4chan_pass=<value>; expires=...; path=/; ...")
-    val newKurobaCookie = KurobaCookie.fromRawCookie(wholeCookieHeader, Chan4.POSTING_COOKIE)
-    if (newKurobaCookie == null) {
-      Logger.debug(TAG) {
-        "setChan4CaptchaHeader() failed to parse 4chan_pass cookie (${newKurobaCookie}) " +
-          "(headersDebugString: ${headersDebugString})"
-      }
-
-      return
-    }
-
-    val oldPostingCookie = chan4SiteSettings.postingCookie.read()
-    Logger.debug(TAG) {
-      "Updating postingCookie, oldPostingCookie='${oldPostingCookie}', newKurobaCookie='${newKurobaCookie}'"
-    }
-    chan4SiteSettings.postingCookie.write(newKurobaCookie)
-  }
-
   private fun createRateLimitInfo(rateLimitMatcher: Matcher): ReplyResponse.RateLimitInfo {
     val minutes = (rateLimitMatcher.groupOrNull(1)?.toIntOrNull() ?: 0).coerceIn(0, 60)
     val seconds = (rateLimitMatcher.groupOrNull(2)?.toIntOrNull() ?: 0).coerceIn(0, 60)
@@ -378,25 +331,7 @@ class Chan4ReplyCall(
     val errorMessage = replyResponse.errorMessage
       ?: return null
 
-    val isBannedFound = errorMessage.contains(PROBABLY_BANNED_TEXT)
-    if (isBannedFound) {
-      return ReplyResponse.BanInfo.Banned
-    }
-
-    val isWarnedFound = errorMessage.contains(PROBABLY_WARNED_TEXT)
-    if (isWarnedFound) {
-      return ReplyResponse.BanInfo.Warned
-    }
-
-    if (!replyChanDescriptor.siteDescriptor().is4chan()) {
-      return null
-    }
-
-    if (errorMessage.contains(PROBABLY_IP_RANGE_BLOCKED)) {
-      return ReplyResponse.BanInfo.Banned
-    }
-
-    return null
+    return banInfoFromErrorMessage(errorMessage)
   }
 
   private fun attachFile(
@@ -456,11 +391,13 @@ class Chan4ReplyCall(
 
     private const val PROBABLY_BANNED_TEXT = "banned"
     private const val PROBABLY_WARNED_TEXT = "warned"
-    private const val PROBABLY_IP_RANGE_BLOCKED = "Posting from your IP range has been blocked due to abuse"
     private const val FORGOT_TO_SOLVE_CAPTCHA = "Error: You forgot to solve the CAPTCHA"
     private const val MISTYPED_CAPTCHA = "Error: You seem to have mistyped the CAPTCHA"
 
-    private const val SET_COOKIE_HEADER = "set-cookie"
+    // Error: Posting from your IP range has been blocked due to abuse
+    // Error: Posting from your IP range has been temporarily blocked due to abuse [More Info].
+    //   Please verify your e-mail address or try again later.
+    private val IP_RANGE_BLOCKED_REGEX = Regex("your IP range has been (?:\\w+ )?blocked", RegexOption.IGNORE_CASE)
 
     private val THREAD_NO_PATTERN = Pattern.compile("<!-- thread:([0-9]+),no:([0-9]+) -->")
 
@@ -468,5 +405,14 @@ class Chan4ReplyCall(
     // Error: You must wait 2 minutes 1 second before posting a duplicate reply.
     // Error: You must wait 17 seconds before posting a duplicate reply.
     private val RATE_LIMITED_PATTERN = Pattern.compile("must wait (?:(\\d+)\\s+minutes?)?.*?(?:(\\d+)\\s+seconds?)")
+
+    internal fun banInfoFromErrorMessage(errorMessage: CharSequence): ReplyResponse.BanInfo? {
+      return when {
+        IP_RANGE_BLOCKED_REGEX.containsMatchIn(errorMessage) -> ReplyResponse.BanInfo.IpRangeBlocked
+        errorMessage.contains(PROBABLY_BANNED_TEXT) -> ReplyResponse.BanInfo.Banned
+        errorMessage.contains(PROBABLY_WARNED_TEXT) -> ReplyResponse.BanInfo.Warned
+        else -> null
+      }
+    }
   }
 }

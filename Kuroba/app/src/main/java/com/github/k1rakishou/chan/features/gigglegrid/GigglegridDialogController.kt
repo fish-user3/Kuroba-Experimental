@@ -32,6 +32,7 @@ import com.github.k1rakishou.common.AppConstants
 import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.common.resumeValueSafe
 import com.github.k1rakishou.core_logger.Logger
+import com.github.k1rakishou.fsaf.FileChooser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -52,6 +53,8 @@ abstract class GigglegridDialogController(context: Context) : BaseFloatingCompos
   lateinit var proxyStorage: ProxyStorage
   @Inject
   lateinit var applicationVisibilityManager: ApplicationVisibilityManager
+  @Inject
+  lateinit var fileChooser: FileChooser
 
   protected abstract val title: String
 

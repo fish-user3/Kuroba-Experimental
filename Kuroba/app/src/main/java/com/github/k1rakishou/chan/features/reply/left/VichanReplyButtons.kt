@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.update
 
 enum class VichanReplyButton(@StringRes val nameId: Int) {
   Oekaki(R.string.gigglegrid_oekaki),
+  Tegaki(R.string.drawing_tegaki),
+  JsPaint(R.string.drawing_js_paint),
   Voice(R.string.gigglegrid_voice),
   Embed(R.string.vichan_embed)
 }
