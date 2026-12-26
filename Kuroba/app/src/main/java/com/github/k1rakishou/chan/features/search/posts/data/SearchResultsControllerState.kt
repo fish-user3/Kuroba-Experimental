@@ -20,7 +20,8 @@ internal data class SearchResultsControllerStateData(
 )
 
 internal data class ErrorInfo(
-  val errorText: String
+  val errorText: String,
+  val isAuthRequired: Boolean = false
 )
 
 internal data class CurrentQueryInfo(

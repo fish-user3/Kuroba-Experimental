@@ -11,6 +11,7 @@ class OekakiDrawing(val width: Int, val height: Int) {
   private val frames = mutableListOf(Frame())
   private val undoHistory = ArrayDeque<Snapshot>()
   private val redoHistory = ArrayDeque<Snapshot>()
+
   // Moving the slider is one change
   private var lastOpacityLayer: Int? = null
 

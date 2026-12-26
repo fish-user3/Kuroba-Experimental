@@ -4,6 +4,7 @@ import com.github.k1rakishou.chan.core.base.BasePresenter
 import com.github.k1rakishou.chan.core.concurrency.RendezvousCoroutineExecutor
 import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.core.site.sites.search.SearchBoard
 import com.github.k1rakishou.chan.features.search.posts.data.GlobalSearchControllerState
 import com.github.k1rakishou.chan.features.search.posts.data.GlobalSearchControllerStateData
@@ -204,6 +205,13 @@ internal class GlobalSearchPresenter(
           return SearchParameters.DvachSearchParams(
             query = "",
             searchBoard = null
+          )
+        }
+
+        if (BaseGigglegridSite.isGigglegrid(siteDescriptor)) {
+          return SearchParameters.GigglegridSearchParams(
+            query = "",
+            searchBoard = SearchBoard.AllBoards
           )
         }
 

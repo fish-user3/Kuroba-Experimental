@@ -152,15 +152,18 @@ class GigglegridPostingClient(
   }
 
   /**
-   * Server-sent events. Ends when the connection is lost. Never has any cookies.
+   * Server-sent events. Ends when the connection is lost.
    * */
-  fun eventStream(path: List<String>): Flow<ServerEvent> = callbackFlow {
+  fun eventStream(path: List<String>, withCookies: Boolean = false): Flow<ServerEvent> = callbackFlow {
     val requestBuilder = Request.Builder()
       .url(apiUrl(path))
       .header("Accept", EVENT_STREAM_TYPE)
       // A compressed stream may be delayed
       .header("Accept-Encoding", "identity")
     modifyRequest(requestBuilder)
+    if (withCookies) {
+      addCookies(requestBuilder)
+    }
 
     val client = okHttpClient().withoutRedirects().newBuilder()
       .callTimeout(0, TimeUnit.SECONDS)

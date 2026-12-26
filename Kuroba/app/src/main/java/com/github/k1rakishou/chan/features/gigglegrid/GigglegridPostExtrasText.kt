@@ -106,7 +106,7 @@ class GigglegridPostExtrasText(
 
     extras.game?.let { game ->
       val title = game.title.ifEmpty { appResources.string(R.string.gigglegrid_game) }
-      lines += action(appResources.string(R.string.gigglegrid_game_line, title), GigglegridLinkable.Action.OpenSitePage)
+      lines += action(appResources.string(R.string.gigglegrid_game_line, title), GigglegridLinkable.Action.OpenGame)
     }
 
     extras.playerTitle?.let { playerTitle ->
@@ -252,8 +252,8 @@ class GigglegridLinkable(
   enum class Action {
     OpenPoll,
     OpenPlayer,
-    OpenSitePage,
     OpenVoiceChat,
+    OpenGame,
     VoteUp,
     VoteDown
   }

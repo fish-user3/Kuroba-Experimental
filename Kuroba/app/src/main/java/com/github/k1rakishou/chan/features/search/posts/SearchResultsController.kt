@@ -9,6 +9,7 @@ import com.github.k1rakishou.chan.core.di.component.activity.ActivityComponent
 import com.github.k1rakishou.chan.core.helper.StartActivityStartupHandlerHelper
 import com.github.k1rakishou.chan.core.manager.GlobalWindowInsetsManager
 import com.github.k1rakishou.chan.core.site.sites.search.PageCursor
+import com.github.k1rakishou.chan.core.site.sites.search.SearchBoard
 import com.github.k1rakishou.chan.core.usecase.GlobalSearchUseCase
 import com.github.k1rakishou.chan.features.search.posts.data.SearchParameters
 import com.github.k1rakishou.chan.features.search.posts.data.SearchResultsControllerState
@@ -22,6 +23,7 @@ import com.github.k1rakishou.chan.features.search.posts.epoxy.epoxySearchPostVie
 import com.github.k1rakishou.chan.features.toolbar.BackArrowMenuItem
 import com.github.k1rakishou.chan.features.toolbar.ToolbarMiddleContent
 import com.github.k1rakishou.chan.features.toolbar.ToolbarText
+import com.github.k1rakishou.chan.ui.controller.CaptchaContainerController
 import com.github.k1rakishou.chan.ui.controller.base.Controller
 import com.github.k1rakishou.chan.ui.controller.base.DeprecatedNavigationFlags
 import com.github.k1rakishou.chan.ui.epoxy.epoxyLoadingView
@@ -32,7 +34,10 @@ import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.inflate
 import com.github.k1rakishou.chan.utils.RecyclerUtils
 import com.github.k1rakishou.chan.utils.addOneshotModelBuildListener
+import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.core_themes.ThemeEngine
+import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
+import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.PostDescriptor
 import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 import kotlinx.coroutines.flow.collectLatest
@@ -163,7 +168,7 @@ class SearchResultsController(
       epoxySearchErrorView {
         id("epoxy_search_error_view")
         errorText(data.errorInfo.errorText)
-        clickListener { presenter.reloadCurrentPage() }
+        clickListener { if (data.errorInfo.isAuthRequired) solveCaptchaAndReload() else presenter.reloadCurrentPage() }
       }
 
       return
@@ -190,6 +195,28 @@ class SearchResultsController(
     }
 
     updateTitle(data.currentQueryInfo?.totalFoundEntries)
+  }
+
+  private fun solveCaptchaAndReload() {
+    // The site only needs to know what the captcha is for, not the board
+    val boardCode = when (val parameters = searchParameters) {
+      is SearchParameters.SimpleQuerySearchParameters -> parameters.searchBoard as? SearchBoard.SingleBoard
+      is SearchParameters.AdvancedSearchParameters -> parameters.searchBoard as? SearchBoard.SingleBoard
+    }?.boardCode() ?: ANY_BOARD_CODE
+
+    val controller = CaptchaContainerController(
+      context = context,
+      chanDescriptor = ChanDescriptor.CatalogDescriptor.create(BoardDescriptor.create(siteDescriptor, boardCode))
+    ) { authenticationResult ->
+      when (authenticationResult) {
+        is CaptchaContainerController.AuthenticationResult.Success -> presenter.reloadCurrentPage()
+        is CaptchaContainerController.AuthenticationResult.Failure -> {
+          showToast(authenticationResult.throwable.errorMessageOrClassName())
+        }
+      }
+    }
+
+    presentController(controller)
   }
 
   private fun tryRestorePreviousPosition() {
@@ -248,6 +275,7 @@ class SearchResultsController(
   }
 
   companion object {
+    private const val ANY_BOARD_CODE = "all"
     private val DIVIDER_VERTICAL_MARGINS = dp(8f)
     private val DIVIDER_HORIZONTAL_MARGINS = dp(4f)
 

@@ -24,6 +24,7 @@ class VoiceChatVoiceGate {
 
   companion object {
     private const val VOICE_VOLUME = 0.02
+
     // Quiet ends of words
     private const val OPEN_MS = 280L
 

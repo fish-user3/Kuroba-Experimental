@@ -11,8 +11,10 @@ object VoiceChatCodec {
   // First sample, step index, padding
   private const val FRAME_HEADER_SIZE = 4
   private const val FRAME_SIZE = FRAME_HEADER_SIZE + FRAME_SAMPLES / 2
+
   // Version, sequence number, flags
   private const val OUTGOING_HEADER_SIZE = 4
+
   // Version, slot, sequence number, flags
   private const val INCOMING_HEADER_SIZE = 6
   private const val VERSION: Byte = 1

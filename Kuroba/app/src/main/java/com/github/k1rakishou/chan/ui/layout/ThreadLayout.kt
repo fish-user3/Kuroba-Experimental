@@ -35,6 +35,7 @@ import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridFeatures
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLinkable
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLiveUpdates
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridMahjongController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPollController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPostExtrasText
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridSitePageController
@@ -929,7 +930,16 @@ class ThreadLayout @JvmOverloads constructor(
     when (action) {
       GigglegridLinkable.Action.VoteUp -> insertVote(postDescriptor, up = true)
       GigglegridLinkable.Action.VoteDown -> insertVote(postDescriptor, up = false)
-      GigglegridLinkable.Action.OpenSitePage -> openGigglegridSitePage(site, postDescriptor)
+      GigglegridLinkable.Action.OpenGame -> {
+        val controller = GigglegridMahjongController(
+          context = context,
+          features = site.features,
+          postDescriptor = postDescriptor,
+          solveCaptcha = { onFinished -> solveGigglegridCaptcha(postDescriptor, onFinished) },
+          openSitePage = { openGigglegridSitePage(site, postDescriptor) }
+        )
+        callback.presentController(controller, true)
+      }
       GigglegridLinkable.Action.OpenVoiceChat -> {
         val controller = VoiceChatController(
           context = context,

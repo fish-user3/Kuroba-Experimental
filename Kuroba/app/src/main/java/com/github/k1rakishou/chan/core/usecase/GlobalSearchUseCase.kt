@@ -8,6 +8,7 @@ import com.github.k1rakishou.chan.core.site.sites.search.Chan4SearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.DvachSearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.FoolFuukaSearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.FuukaSearchParams
+import com.github.k1rakishou.chan.core.site.sites.search.GigglegridSearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.SearchError
 import com.github.k1rakishou.chan.core.site.sites.search.SearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.SearchResult
@@ -140,6 +141,9 @@ class GlobalSearchUseCase(
 
     when (searchParams) {
       is Chan4SearchParams -> {
+        queries += searchParams.query
+      }
+      is GigglegridSearchParams -> {
         queries += searchParams.query
       }
       is DvachSearchParams -> {

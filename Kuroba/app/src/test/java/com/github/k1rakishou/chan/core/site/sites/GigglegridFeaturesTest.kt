@@ -585,7 +585,10 @@ class GigglegridFeaturesTest {
     assertEquals(10.5, player(playing = false).positionSecAt(start + 10_000), 0.001)
 
     val event = GigglegridPlayer.parse(
-      json("""{"current_item_id":"2","is_playing":true,"items":[{"id":"1","youtube_id":"abcdefghijk"},{"id":"2","youtube_id":"abcdefghijl"}]}""")
+      json(
+        """{"current_item_id":"2","is_playing":true,"items":[{"id":"1","youtube_id":"abcdefghijk"},
+          {"id":"2","youtube_id":"abcdefghijl"}]}"""
+      )
     )!!
     val updated = player(playing = false, extra = ""","viewer_voted_skip":true""").updatedBy(event)
     assertTrue(updated.canControl && updated.enabled && updated.isPlaying)

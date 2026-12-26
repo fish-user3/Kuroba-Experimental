@@ -14,6 +14,7 @@ import com.github.k1rakishou.chan.core.presenter.BrowsePresenter
 import com.github.k1rakishou.chan.core.presenter.ThreadPresenter
 import com.github.k1rakishou.chan.core.site.SiteResolver
 import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.features.KurobaWebUrlRouter
 import com.github.k1rakishou.chan.features.archive.BoardArchiveController
 import com.github.k1rakishou.chan.features.drawer.MainControllerCallbacks
@@ -636,7 +637,9 @@ class BrowseController(
       return false
     }
 
-    return chanDescriptor.siteDescriptor().is4chan() || chanDescriptor.siteDescriptor().isDvach()
+    return chanDescriptor.siteDescriptor().is4chan()
+      || chanDescriptor.siteDescriptor().isDvach()
+      || BaseGigglegridSite.isGigglegrid(chanDescriptor.siteDescriptor())
   }
 
   private suspend fun presentWebViewTaskAndHandleResult(

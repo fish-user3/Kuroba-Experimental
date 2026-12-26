@@ -1,8 +1,12 @@
 package com.github.k1rakishou.chan.core.site.sites.gigglegrid
 
+import com.github.k1rakishou.chan.core.site.sites.archive.NativeArchivePostList
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.boolean
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.obj
+import com.github.k1rakishou.chan.core.site.sites.search.GigglegridSearchParams
+import com.github.k1rakishou.chan.core.site.sites.search.SearchResult
 import com.github.k1rakishou.core_logger.Logger
+import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.PostDescriptor
 import com.google.gson.JsonArray
@@ -11,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -18,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onCompletion
@@ -326,6 +332,78 @@ class GigglegridFeatures(
     moderation: GigglegridVoiceChatRoom.Moderation
   ) {
     client().api("POST", threadPath(threadDescriptor) + listOf("vc", "moderate"), body = moderation.toJson())
+  }
+
+  suspend fun mahjong(postDescriptor: PostDescriptor): GigglegridMahjong {
+    return parseMahjong(client().api("GET", gamePath(postDescriptor)))
+  }
+
+  /**
+   * Every change of the table. The cookies are needed to see your own tiles.
+   * */
+  fun mahjongEvents(postDescriptor: PostDescriptor): Flow<GigglegridMahjong> {
+    return client().eventStream(gamePath(postDescriptor) + "events", withCookies = true)
+      .filter { event -> event.name == "state" }
+      .mapNotNull { event -> GigglegridMahjong.parse(GigglegridPostingClient.parseJsonObject(event.data)) }
+      .flowOn(Dispatchers.IO)
+  }
+
+  suspend fun joinMahjong(postDescriptor: PostDescriptor): GigglegridMahjong {
+    val path = gamePath(postDescriptor) + "join"
+    return parseMahjong(client().api("POST", path, body = JsonObject(), scope = "game_join"))
+  }
+
+  suspend fun leaveMahjong(postDescriptor: PostDescriptor): GigglegridMahjong {
+    return parseMahjong(client().api("POST", gamePath(postDescriptor) + "leave"))
+  }
+
+  /**
+   * Bots take the empty seats.
+   * */
+  suspend fun startMahjong(postDescriptor: PostDescriptor): GigglegridMahjong {
+    val body = JsonObject()
+    body.addProperty("fill_bots", true)
+    return parseMahjong(client().api("POST", gamePath(postDescriptor) + "start", body = body))
+  }
+
+  suspend fun endMahjong(postDescriptor: PostDescriptor): GigglegridMahjong {
+    return parseMahjong(client().api("POST", gamePath(postDescriptor) + "end"))
+  }
+
+  suspend fun moveMahjong(postDescriptor: PostDescriptor, move: GigglegridMahjong.Move): GigglegridMahjong {
+    return parseMahjong(client().api("POST", gamePath(postDescriptor) + "action", body = move.toJson()))
+  }
+
+  private fun gamePath(postDescriptor: PostDescriptor): List<String> {
+    return listOf("boards", postDescriptor.boardDescriptor().boardCode, "posts", postDescriptor.postNo.toString(), "game")
+  }
+
+  private fun parseMahjong(json: JsonObject): GigglegridMahjong {
+    return GigglegridMahjong.parse(json.obj("state"))
+      ?: throw IOException("The site didn't send the table")
+  }
+
+  suspend fun archive(boardDescriptor: BoardDescriptor, page: Int): NativeArchivePostList {
+    val json = client().api(
+      method = "GET",
+      path = listOf("boards", boardDescriptor.boardCode, "archive"),
+      query = mapOf("page" to page.toString()),
+      withCookies = false
+    )
+    return GigglegridSearch.parseArchive(json, page)
+  }
+
+  suspend fun search(searchParams: GigglegridSearchParams): SearchResult.Success {
+    val query = buildMap {
+      put("q", searchParams.query.trim())
+      searchParams.boardCode?.let { boardCode -> put("boards", boardCode) }
+      if (searchParams.getCurrentPage() > 1) {
+        put("page", searchParams.getCurrentPage().toString())
+      }
+    }
+
+    val json = client().api("GET", listOf("search"), query, scope = "search", maxResponseSize = MAX_POSTS_RESPONSE_SIZE)
+    return GigglegridSearch.parseSearchResult(json, searchParams, siteUrl())
   }
 
   suspend fun report(postDescriptor: PostDescriptor, reason: String) {

@@ -29,6 +29,16 @@ data class DvachSearchParams(
   override val query: String
 ) : SearchParams
 
+data class GigglegridSearchParams(
+  val boardCode: String?,
+  override val siteDescriptor: SiteDescriptor,
+  override val query: String,
+  val page: Int?
+) : SearchParams {
+
+  fun getCurrentPage(): Int = page ?: 1
+}
+
 data class FoolFuukaSearchParams(
   val boardDescriptor: BoardDescriptor,
   override val query: String,
@@ -82,6 +92,7 @@ sealed class PageCursor {
 
 sealed class SearchError  {
   object NotImplemented : SearchError()
+  object AuthRequired : SearchError()
   data class SiteNotFound(val siteDescriptor: SiteDescriptor) : SearchError()
   data class ServerError(val statusCode: Int) : SearchError()
   data class UnknownError(val error: Throwable) : SearchError()

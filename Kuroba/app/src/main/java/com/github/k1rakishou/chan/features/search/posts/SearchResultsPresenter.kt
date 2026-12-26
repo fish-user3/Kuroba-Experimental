@@ -4,11 +4,13 @@ import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.style.StyleSpan
 import androidx.core.text.buildSpannedString
+import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.base.BasePresenter
 import com.github.k1rakishou.chan.core.site.sites.search.Chan4SearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.DvachSearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.FoolFuukaSearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.FuukaSearchParams
+import com.github.k1rakishou.chan.core.site.sites.search.GigglegridSearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.PageCursor
 import com.github.k1rakishou.chan.core.site.sites.search.SearchBoard
 import com.github.k1rakishou.chan.core.site.sites.search.SearchEntryPost
@@ -23,6 +25,7 @@ import com.github.k1rakishou.chan.features.search.posts.data.SearchPostInfo
 import com.github.k1rakishou.chan.features.search.posts.data.SearchResultsControllerState
 import com.github.k1rakishou.chan.features.search.posts.data.SearchResultsControllerStateData
 import com.github.k1rakishou.chan.features.search.posts.data.ThumbnailInfo
+import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.chan.utils.BackgroundUtils
 import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.common.exhaustive
@@ -148,11 +151,11 @@ internal class SearchResultsPresenter(
         logSearchError(searchResult)
 
         if (prevStateData == null) {
-          setState(SearchResultsControllerState.Data(errorState(searchFailureToErrorText(searchResult))))
+          setState(SearchResultsControllerState.Data(errorState(createErrorInfo(searchResult))))
           return@withContext
         }
 
-        val newDataState = prevStateData.copy(errorInfo = ErrorInfo(searchFailureToErrorText(searchResult)))
+        val newDataState = prevStateData.copy(errorInfo = createErrorInfo(searchResult))
         setState(SearchResultsControllerState.Data(newDataState))
         return@withContext
       }
@@ -177,6 +180,7 @@ internal class SearchResultsPresenter(
   private fun logSearchError(searchResult: SearchResult.Failure) {
     when (val searchError = searchResult.searchError) {
       SearchError.NotImplemented -> Logger.e(TAG, "NotImplemented")
+      SearchError.AuthRequired -> Logger.e(TAG, "AuthRequired")
       is SearchError.SiteNotFound -> Logger.e(TAG, "$searchError")
       is SearchError.ServerError -> Logger.e(TAG, "$searchError")
       is SearchError.ParsingError -> Logger.e(TAG, "$searchError")
@@ -201,6 +205,14 @@ internal class SearchResultsPresenter(
 
             Chan4SearchParams(
               boardCode = boardCode,
+              siteDescriptor = siteDescriptor,
+              query = params.query,
+              page = currentPage
+            )
+          }
+          is SearchParameters.GigglegridSearchParams -> {
+            GigglegridSearchParams(
+              boardCode = (params.searchBoard as? SearchBoard.SingleBoard)?.boardCode(),
               siteDescriptor = siteDescriptor,
               query = params.query,
               page = currentPage
@@ -361,11 +373,19 @@ internal class SearchResultsPresenter(
     return spannedSubject
   }
 
+  private fun createErrorInfo(failure: SearchResult.Failure): ErrorInfo {
+    return ErrorInfo(
+      errorText = searchFailureToErrorText(failure),
+      isAuthRequired = failure.searchError == SearchError.AuthRequired
+    )
+  }
+
   private fun searchFailureToErrorText(failure: SearchResult.Failure): String {
     return when (val searchError = failure.searchError) {
       SearchError.NotImplemented -> {
         "Not implemented"
       }
+      SearchError.AuthRequired -> getString(R.string.controller_search_results_auth_required)
       is SearchError.SiteNotFound -> {
         "Site \"${siteDescriptor.siteName}\" was not found in the database"
       }
@@ -385,12 +405,12 @@ internal class SearchResultsPresenter(
     }
   }
 
-  private fun errorState(errorText: String): SearchResultsControllerStateData {
+  private fun errorState(errorInfo: ErrorInfo): SearchResultsControllerStateData {
     val prevState = requireNotNull(_searchResultsControllerState.value) { "Initial state was not set!" }
     val prevStateData = (prevState as? SearchResultsControllerState.Data)?.data
       ?: SearchResultsControllerStateData()
 
-    return prevStateData.copy(errorInfo = ErrorInfo(errorText))
+    return prevStateData.copy(errorInfo = errorInfo)
   }
 
   private fun setState(state: SearchResultsControllerState) {

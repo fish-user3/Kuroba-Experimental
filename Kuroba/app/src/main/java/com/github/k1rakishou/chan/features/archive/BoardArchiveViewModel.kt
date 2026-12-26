@@ -119,6 +119,12 @@ class BoardArchiveViewModel(
             threadNo = nativeArchivePost.threadNo
           )
         }
+        is NativeArchivePost.GigglegridNativeArchivePost -> {
+          return@map ChanDescriptor.ThreadDescriptor.create(
+            chanDescriptor = catalogDescriptor,
+            threadNo = nativeArchivePost.threadNo
+          )
+        }
         is NativeArchivePost.DvachNativeArchivePost -> {
           return@map ChanDescriptor.ThreadDescriptor.create(
             chanDescriptor = catalogDescriptor,
@@ -139,6 +145,14 @@ class BoardArchiveViewModel(
     val archiveThreads = nativeArchivePostList.posts.mapIndexed { index, nativeArchivePost ->
       when (nativeArchivePost) {
         is NativeArchivePost.Chan4NativeArchivePost -> {
+          val threadDescriptor = threadDescriptors[index]
+
+          return@mapIndexed ArchiveThread(
+            threadDescriptor = threadDescriptor,
+            comment = nativeArchivePost.comment
+          )
+        }
+        is NativeArchivePost.GigglegridNativeArchivePost -> {
           val threadDescriptor = threadDescriptors[index]
 
           return@mapIndexed ArchiveThread(

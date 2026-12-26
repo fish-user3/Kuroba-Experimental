@@ -20,9 +20,16 @@ import com.github.k1rakishou.chan.core.site.limitations.ConstantMaxTotalSizeInfo
 import com.github.k1rakishou.chan.core.site.limitations.PostingLimitationConfig
 import com.github.k1rakishou.chan.core.site.parser.PostParser
 import com.github.k1rakishou.chan.core.site.parser.SiteApi
+import com.github.k1rakishou.chan.core.site.sites.archive.NativeArchivePostList
+import com.github.k1rakishou.chan.core.site.sites.search.GigglegridSearchParams
+import com.github.k1rakishou.chan.core.site.sites.search.SearchError
+import com.github.k1rakishou.chan.core.site.sites.search.SearchParams
+import com.github.k1rakishou.chan.core.site.sites.search.SearchResult
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
+import com.github.k1rakishou.common.ModularResult
 import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.core_logger.Logger
+import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
 import com.github.k1rakishou.model.data.site.SiteBoards
@@ -48,6 +55,7 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
     get() = currentDomain.newBuilder().addPathSegment("asset").addPathSegment(FAVICON_ASSET).build()
   override val commentParserType = SiteConfiguration.CommentParserType.Default
   override val catalogType = SiteConfiguration.CatalogType.Static
+  override val globalSearchType = SiteConfiguration.GlobalSearchType.SimpleQueryBoardSearch
   override val chunkedDownloaderConfig = SiteConfiguration.ChunkedDownloaderConfig(
     enabled = true,
     siteSendsCorrectFileSizeInBytes = true
@@ -159,6 +167,26 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
         if (error.isPassRequired) PostReportResult.AuthRequired else PostReportResult.Error(error.errorMessageOrClassName())
       } catch (error: IOException) {
         PostReportResult.Error(error.errorMessageOrClassName())
+      }
+    }
+
+    override suspend fun archive(boardDescriptor: BoardDescriptor, page: Int?): ModularResult<NativeArchivePostList> {
+      return ModularResult.Try { gigglegridSite.features.archive(boardDescriptor, page ?: 1) }
+    }
+
+    override suspend fun <T : SearchParams> search(searchParams: T): SearchResult {
+      if (searchParams !is GigglegridSearchParams) {
+        return SearchResult.Failure(SearchError.NotImplemented)
+      }
+
+      return try {
+        gigglegridSite.features.search(searchParams)
+      } catch (error: GigglegridPostingClient.ApiException) {
+        if (error.isPassRequired) {
+          SearchResult.Failure(SearchError.AuthRequired)
+        } else {
+          SearchResult.Failure(SearchError.SiteSpecificError(error.errorMessageOrClassName()))
+        }
       }
     }
 

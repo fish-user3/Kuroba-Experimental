@@ -89,6 +89,17 @@ sealed class SearchParameters {
 
   }
 
+  data class GigglegridSearchParams(
+    override val query: String,
+    override val supportsAllBoardsSearch: Boolean = true,
+    override val searchBoard: SearchBoard?,
+  ) : SimpleQuerySearchParameters() {
+
+    override fun update(query: String, selectedBoard: SearchBoard?): SimpleQuerySearchParameters {
+      return GigglegridSearchParams(query, supportsAllBoardsSearch, selectedBoard)
+    }
+  }
+
   data class DvachSearchParams(
     override val query: String,
     override val supportsAllBoardsSearch: Boolean = false,

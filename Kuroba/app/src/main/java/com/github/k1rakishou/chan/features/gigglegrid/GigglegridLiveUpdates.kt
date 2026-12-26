@@ -79,7 +79,7 @@ class GigglegridLiveUpdates(
 
     var lastReloadAt = 0L
 
-    for (change in changes) {
+    while (changes.receiveCatching().isSuccess) {
       delay(DEBOUNCE_MS)
 
       if (changedPosts.isNotEmpty()) {

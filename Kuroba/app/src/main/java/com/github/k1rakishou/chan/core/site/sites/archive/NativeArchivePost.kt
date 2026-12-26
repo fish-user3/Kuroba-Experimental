@@ -10,6 +10,11 @@ data class NativeArchivePostList(
 }
 
 sealed class NativeArchivePost {
+  data class GigglegridNativeArchivePost(
+    val threadNo: Long,
+    val comment: String
+  ) : NativeArchivePost()
+
   data class Chan4NativeArchivePost(
     val threadNo: Long,
     val comment: String

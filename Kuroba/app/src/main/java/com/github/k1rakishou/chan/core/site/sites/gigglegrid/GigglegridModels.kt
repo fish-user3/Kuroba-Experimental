@@ -530,7 +530,7 @@ data class GigglegridPostExtras(
   }
 }
 
-private fun parseTime(time: String): Long? {
+internal fun parseTime(time: String): Long? {
   return try {
     ISODateTimeFormat.dateTimeParser().parseMillis(time)
   } catch (ignored: IllegalArgumentException) {

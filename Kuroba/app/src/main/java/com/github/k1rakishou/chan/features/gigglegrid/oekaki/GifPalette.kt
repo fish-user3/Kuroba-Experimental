@@ -6,6 +6,7 @@ package com.github.k1rakishou.chan.features.gigglegrid.oekaki
  * */
 internal class GifPalette {
   private val exactColors = LinkedHashMap<Int, Int>()
+
   // The last one is the count
   private val sums = Array(4) { LongArray(BUCKETS_COUNT) }
   private var bucketIndexes = IntArray(0)
