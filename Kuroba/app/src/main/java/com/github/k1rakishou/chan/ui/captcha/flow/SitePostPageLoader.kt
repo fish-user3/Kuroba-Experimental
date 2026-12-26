@@ -123,7 +123,7 @@ internal class SitePostPageLoader(
 
       val clickResult = SitePostForm.parseClickResult(evaluateForString(SitePostForm.CLICK_RESULT_SCRIPT))
       // The script knows nothing about forms that are sent by opening another page
-      if (formSubmitted || clickResult == SitePostForm.ClickResult.Sent) {
+      if (formSubmitted || lastBackgroundPostTime >= clickedAt || clickResult == SitePostForm.ClickResult.Sent) {
         return SitePostForm.ClickResult.Sent
       }
       if (clickResult == SitePostForm.ClickResult.Blocked) {
@@ -432,7 +432,8 @@ internal class SitePostPageLoader(
 
   private fun onSiteError(message: String) {
     if (pageOnly) {
-      onMessage(message)
+      // It must not look like the app wants something from the user
+      onMessage(getString(R.string.flow_captcha_site_says, message))
       return
     }
 
@@ -657,7 +658,8 @@ internal class SitePostPageLoader(
       ) {
         if (request.isForMainFrame) {
           formSubmitted = true
-        } else {
+        } else if (listOf("Origin", "Referer").all { name -> page.isSentBySite(request.requestHeaders[name]) }) {
+          // Ads can send requests like that too
           lastBackgroundPostTime = SystemClock.elapsedRealtime()
         }
       }
@@ -732,10 +734,17 @@ internal class SitePostPageLoader(
     private fun checkAnswer(view: WebView) {
       val answerUrl = page.form.url
         ?: return
+      if (!formSubmitted || view.url?.toHttpUrlOrNull()?.let { url -> page.isPostRequest(url) } != true) {
+        return
+      }
 
       view.evaluateJavascript(SitePostPage.onlyOnSite(answerUrl, SitePostPage.ANSWER_SCRIPT)) { json ->
         when (val answer = SitePostPage.parseAnswer(json)) {
-          is SitePostPage.Answer.Posted -> result.complete(answer.result)
+          is SitePostPage.Answer.Posted -> {
+            if (page.isExpectedAnswer(answer.result)) {
+              result.complete(answer.result)
+            }
+          }
           is SitePostPage.Answer.Error -> {
             formSubmitted = false
             // Its messages would replace the error

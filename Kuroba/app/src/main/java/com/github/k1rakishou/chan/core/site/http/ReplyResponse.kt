@@ -183,7 +183,6 @@ class ReplyResponse {
       ", boardCode='" + boardCode + '\'' +
       ", threadNo=" + threadNo +
       ", postNo=" + postNo +
-      ", password='" + password + '\'' +
       ", banInfo=" + banInfo +
       ", requireAuthentication=" + requireAuthentication +
       ", rateLimitInfo=" + rateLimitInfo +

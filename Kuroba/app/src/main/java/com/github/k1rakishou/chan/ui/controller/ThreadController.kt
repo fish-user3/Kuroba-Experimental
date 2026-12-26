@@ -57,6 +57,7 @@ import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.dp
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.inflate
+import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.core_themes.ThemeEngine
 import com.github.k1rakishou.model.data.descriptor.ArchiveDescriptor
@@ -66,7 +67,6 @@ import com.github.k1rakishou.model.data.filter.ChanFilterMutable
 import com.github.k1rakishou.model.data.filter.FilterType
 import com.github.k1rakishou.model.data.post.ChanPost
 import com.github.k1rakishou.v2.parameters.CatalogOrThreadSearchMode
-import com.github.k1rakishou.v2.parameters.ReplyMode
 import dagger.Lazy
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
@@ -380,11 +380,16 @@ abstract class ThreadController(
         onCaptchaRequired = {
           val threadDescriptor = ChanDescriptor.ThreadDescriptor.create(post.boardDescriptor, 1L)
 
-          threadLayout.showCaptchaController(
+          val captchaController = CaptchaContainerController(
+            context = context,
             chanDescriptor = threadDescriptor,
-            replyMode = ReplyMode.ReplyModeSendWithoutCaptcha,
-            autoReply = false
-          )
+            forReport = true
+          ) { result ->
+            if (result is CaptchaContainerController.AuthenticationResult.Failure) {
+              showToast(result.throwable.errorMessageOrClassName())
+            }
+          }
+          requireNavController().presentController(captchaController)
         },
         onOpenInWebView = {
           openWebViewReportController(post, site)

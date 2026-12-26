@@ -125,9 +125,9 @@ class HttpCallManager @Inject constructor(
 
       Logger.d(TAG, "Request (${httpCall.javaClass.simpleName}, ${request.url}) execution success, took $duration")
 
-      return@withContext response.body.use { responseBody ->
+      return@withContext response.use {
         try {
-          val responseString = responseBody.string()
+          val responseString = response.limitedBodyString()
           httpCall.process(response, responseString)
           return@use HttpCall.HttpCallResult.Success(httpCall)
         } catch (error: Throwable) {

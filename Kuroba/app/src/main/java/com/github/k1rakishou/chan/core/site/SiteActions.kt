@@ -29,6 +29,11 @@ interface SiteActions {
   suspend fun post(replyChanDescriptor: ChanDescriptor, replyMode: ReplyMode): Flow<PostResult>
   suspend fun delete(deleteRequest: DeleteRequest): DeleteResult
   fun postAuthenticate(): SiteAuthentication
+
+  /**
+   * For everything that needs a captcha but is not a post
+   * */
+  fun reportAuthenticate(): SiteAuthentication = postAuthenticate()
   suspend fun <T : AbstractLoginRequest> login(loginRequest: T): LoginResult
   fun logout()
   fun isLoggedIn(): Boolean

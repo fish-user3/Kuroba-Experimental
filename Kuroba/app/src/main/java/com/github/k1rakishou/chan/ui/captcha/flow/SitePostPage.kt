@@ -5,6 +5,7 @@ import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 
 /**
@@ -97,6 +98,18 @@ class SitePostPage(
     return Result(postedThreadNo, url.fragment?.removePrefix("p")?.toLongOrNull() ?: 0L)
   }
 
+  /**
+   * @param requestPage is from the headers of the request, not every request has it
+   * */
+  fun isSentBySite(requestPage: String?): Boolean {
+    return requestPage == null || requestPage.toHttpUrlOrNull()?.let { isSitePage(it) } == true
+  }
+
+  /**
+   * The answer must be about the thread that the post was sent to
+   * */
+  fun isExpectedAnswer(result: Result): Boolean = threadNo <= 0L || result.threadNo == threadNo
+
   companion object {
     const val POLL_ACTION = "upload-poll"
 
@@ -137,8 +150,12 @@ class SitePostPage(
     // "<!-- thread:1,no:2 -->" of 4chan, "no" is 0 for some new threads. Otherwise there is an error.
     const val ANSWER_SCRIPT = """
 (function() {
-  var posted = /<!-- thread:(\d+),no:(\d+) -->/.exec(document.documentElement.innerHTML);
-  if (posted) { return { thread: posted[1], no: posted[2] }; }
+  // Only real comments count, the page may show the same text somewhere else
+  var comments = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT);
+  while (comments.nextNode()) {
+    var posted = /^ thread:(\d{1,19}),no:(\d{1,19}) ${'$'}/.exec(comments.currentNode.data);
+    if (posted) { return { thread: posted[1], no: posted[2] }; }
+  }
   var error = document.querySelector('#errmsg');
   return { error: error ? error.textContent.slice(0, 1000) : '' };
 })();
@@ -174,7 +191,7 @@ class SitePostPage(
     const val IS_FORM_READY = "document.readyState === 'complete' || performance.timing.domContentLoadedEventEnd > 0"
 
     // Set by the script below once the site says that the post was accepted (the page is not reloaded in that case)
-    const val POSTED_NO_SCRIPT = "String(window.__kurobaPostedNo || '')"
+    const val POSTED_NO_SCRIPT = "(/^\\d{1,19}$/.exec(String(window.__kurobaPostedNo || '')) || [''])[0]"
 
     // Only the form is shown until this is called
     const val TOGGLE_WHOLE_PAGE_SCRIPT = "document.documentElement.classList.toggle('kuroba-form-only')"
@@ -255,7 +272,8 @@ class SitePostPage(
       // Gson escapes everything that could end the string or the script
       return """
 (function(fields, spoiler, hasFiles, board, thread, actions, checkboxes, css, names) {
-  if (window.__kurobaFilled) { return false; }
+  // The user may have opened a file that somebody has uploaded
+  if (window.__kurobaFilled || document.contentType !== 'text/html') { return false; }
   var text = 'textarea[name="' + names.text + '"]';
   var body = document.querySelector('form[name="post"] ' + text + ', ' + text);
   var form = body && body.form;
@@ -267,6 +285,12 @@ class SitePostPage(
   };
   if (names.board && hidden(names.board) !== board) { return false; }
   if (names.url && form.action !== names.url) { return false; }
+  if (!names.url) {
+    // Not "form.action", an input can have the same name
+    var target;
+    try { target = new URL(form.getAttribute('action') || '', document.baseURI); } catch (error) { return false; }
+    if (target.origin !== location.origin || !/\/post\.php${'$'}/.test(target.pathname)) { return false; }
+  }
   if (hidden(names.thread) !== thread) { return false; }
   window.__kurobaFilled = true;
   // The form of 4chan is hidden until it's needed

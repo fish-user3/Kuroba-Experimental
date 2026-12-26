@@ -1385,6 +1385,7 @@ class ReplyLayoutState(
 
     chan4.chan4Settings.postOnSitePage.write(true)
     updateCaptchaButtonVisibility()
+    showToast(appResources.string(R.string.reply_layout_posting_on_page_enabled))
     callbacks.showCaptcha(
       chanDescriptor = chanDescriptor,
       replyMode = ReplyMode.ReplyModeSolveCaptchaManually,

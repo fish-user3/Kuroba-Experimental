@@ -25,6 +25,7 @@ import javax.inject.Inject
 class CaptchaContainerController(
   context: Context,
   private val chanDescriptor: ChanDescriptor,
+  private val forReport: Boolean = false,
   private val authenticationCallback: (AuthenticationResult) -> Unit
 ) : BaseFloatingController(context), AuthenticationLayoutCallback {
   private lateinit var authenticationLayout: AuthenticationLayoutInterface
@@ -87,7 +88,7 @@ class CaptchaContainerController(
 
     captchaContainer.removeAllViews()
 
-    val postAuthentication = site.actions.postAuthenticate()
+    val postAuthentication = if (forReport) site.actions.reportAuthenticate() else site.actions.postAuthenticate()
     authenticationLayout = createAuthenticationLayout(postAuthentication)
 
     captchaContainer.addView(authenticationLayout as View, 0)

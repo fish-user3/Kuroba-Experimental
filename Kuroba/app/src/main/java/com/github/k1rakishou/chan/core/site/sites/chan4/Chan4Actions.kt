@@ -135,12 +135,16 @@ class Chan4Actions(
     }
   }
 
-  @Suppress("WHEN_ENUM_CAN_BE_NULL_IN_JAVA")
   override fun postAuthenticate(): SiteAuthentication {
     if (chan4Settings.postOnSitePage.readBlocking() && !isLoggedIn()) {
       return SiteAuthentication.customCaptcha(SiteAuthentication.CustomCaptcha.FlowCaptcha(pagePostFlow))
     }
 
+    return reportAuthenticate()
+  }
+
+  @Suppress("WHEN_ENUM_CAN_BE_NULL_IN_JAVA")
+  override fun reportAuthenticate(): SiteAuthentication {
     return when (chan4Settings.captchaType.readBlocking()) {
       CaptchaType.CHAN4_CAPTCHA -> SiteAuthentication.endpointBased()
     }

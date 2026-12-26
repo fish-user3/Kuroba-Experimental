@@ -96,6 +96,19 @@ class SitePostPageTest {
   }
 
   @Test
+  fun `answers about other threads and requests of other sites are ignored`() {
+    val page = page(12)
+    assertTrue(page.isExpectedAnswer(SitePostPage.Result(12, 34)))
+    assertFalse(page.isExpectedAnswer(SitePostPage.Result(13, 34)))
+    assertTrue(page(0).isExpectedAnswer(SitePostPage.Result(34, 34)))
+
+    listOf(null, "https://soyjak.st", "https://soyjak.st/soy/index.html")
+      .forEach { origin -> assertTrue(page.isSentBySite(origin)) }
+    listOf("null", "", "https://ads.example", "http://soyjak.st", "https://soyjak.st.example/")
+      .forEach { origin -> assertFalse(page.isSentBySite(origin)) }
+  }
+
+  @Test
   fun `a sent post doesn't count as another one`() {
     val first = ChanDescriptor.ThreadDescriptor.create("Soyjak.st", "soy", 12)
     val second = ChanDescriptor.ThreadDescriptor.create("Soyjak.st", "soy", 13)
