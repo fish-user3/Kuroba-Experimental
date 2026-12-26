@@ -13,6 +13,8 @@ import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanSiteReport
 import com.github.k1rakishou.chan.core.site.settings.SiteSetting
 import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4
+import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
+import com.github.k1rakishou.chan.features.gigglegrid.GigglegridAccountController
 import com.github.k1rakishou.chan.features.login.LoginController
 import com.github.k1rakishou.chan.features.settings.SettingsScreen
 import com.github.k1rakishou.chan.features.settings.setting.SettingUiElement
@@ -55,6 +57,10 @@ class SiteSettingsScreenBuilder(
 
       if (site.hasSiteFeature(SiteConfiguration.SiteFeature.Login)) {
         buildAuthenticationGroup(context, site, settingActions)
+      }
+
+      if (site is BaseGigglegridSite) {
+        buildGigglegridAccountGroup(context, site, settingActions)
       }
 
       if (site.settingsForUi.isNotEmpty()) {
@@ -293,6 +299,28 @@ class SiteSettingsScreenBuilder(
           )
         )
       }
+    }
+  }
+
+  private suspend fun SettingsScreen.buildGigglegridAccountGroup(
+    context: Context,
+    site: BaseGigglegridSite,
+    settingActions: SettingActions
+  ) {
+    addGroup(
+      key = "gigglegrid_account",
+      title = appResources.string(R.string.site_settings_authentication)
+    ) {
+      addSetting(
+        SettingUiElement.Link(
+          composeKey = "gigglegrid_account",
+          title = { appResources.string(R.string.gigglegrid_account_setting) },
+          description = { appResources.string(R.string.gigglegrid_account_setting_description) },
+          callback = {
+            settingActions.presentController(GigglegridAccountController(context, site.descriptor, site.accounts))
+          }
+        )
+      )
     }
   }
 

@@ -115,6 +115,10 @@ class GigglegridReplyCall(
 
     parseReplyResponse(response.code, result, replyChanDescriptor, replyResponse)
 
+    if (replyResponse.requireAuthentication) {
+      gigglegridSite.postingClient.onPassRefused()
+    }
+
     if (replyResponse.posted) {
       gigglegridSite.features.onPosted(replyChanDescriptor, comment)
     }

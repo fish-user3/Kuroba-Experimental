@@ -51,9 +51,26 @@ class GigglegridPostingClient(
   @Volatile
   private var refusedScope: String? = null
 
+  @Volatile
+  private var exemptionRefused = false
+
   suspend fun isPassRequired(isNewThread: Boolean): Boolean {
     val postingScope = if (isNewThread) "post_thread" else "post_reply"
     return isPassRequired(postingScope) || refusedScope?.let { scope -> isPassRequired(scope) } == true
+  }
+
+  /**
+   * @return true if a pass has to be requested before doing what the [scope] is for
+   * */
+  suspend fun isPassRequiredFor(scope: String): Boolean {
+    return isPassRequired(scope).also { required -> if (required) refusedScope = scope }
+  }
+
+  /**
+   * The site wants a pass even though it should not.
+   * */
+  fun onPassRefused() {
+    exemptionRefused = true
   }
 
   private suspend fun isPassRequired(scope: String): Boolean {
@@ -63,7 +80,25 @@ class GigglegridPostingClient(
       .build()
 
     val status = request(url)
-    return status.boolean("enabled") && status.boolean("required") && !status.boolean("valid")
+    return status.boolean("enabled")
+      && status.boolean("required")
+      && !status.boolean("valid")
+      && !isExempt(scope)
+  }
+
+  // The page of the site doesn't ask registered users for a pass either
+  private suspend fun isExempt(scope: String): Boolean {
+    // Nobody can be logged in without cookies
+    if (exemptionRefused || cookieStorage.load(baseUrl.host).isNullOrEmpty()) {
+      return false
+    }
+
+    val setting = if (scope in ACCOUNT_SCOPES) "exempt_registered_auth" else "exempt_registered"
+    if (!request(apiUrl("site-config")).obj("block_bypass").boolean(setting)) {
+      return false
+    }
+
+    return request(apiUrl("auth", "me")).obj("account").string("kind") == "registered"
   }
 
   /**
@@ -144,8 +179,11 @@ class GigglegridPostingClient(
       return request(url, body, method, maxResponseSize, withCookies)
         .also { if (scope != null && refusedScope == scope) refusedScope = null }
     } catch (error: ApiException) {
-      if (error.isPassRequired && scope != null) {
-        refusedScope = scope
+      if (error.isPassRequired) {
+        onPassRefused()
+        if (scope != null) {
+          refusedScope = scope
+        }
       }
 
       throw error
@@ -354,6 +392,7 @@ class GigglegridPostingClient(
   }
 
   companion object {
+    private val ACCOUNT_SCOPES = setOf("login", "register")
     private const val EVENT_STREAM_TYPE = "text/event-stream"
     private const val EVENT_STREAM_TIMEOUT_SEC = 90L
     private const val EVENT_STREAM_BUFFER_SIZE = 8

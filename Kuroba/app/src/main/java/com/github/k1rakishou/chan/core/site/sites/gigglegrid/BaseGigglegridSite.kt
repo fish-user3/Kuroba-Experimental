@@ -88,6 +88,7 @@ abstract class BaseGigglegridSite(defaultDomain: String) : CommonSite(defaultDom
       )
     )
   }
+  val accounts by lazy { GigglegridAccounts(client = { postingClient }) }
   override val urlHandler: SiteUrlHandler by lazy { GigglegridUrlHandler(this) }
   override val endpoints: SiteEndpoints by lazy { GigglegridEndpoints(this) }
   override val api: SiteApi by lazy { GigglegridApi(this) }
