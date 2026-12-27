@@ -10,6 +10,8 @@ import android.text.style.StyleSpan
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPoll
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostExtras
+import com.github.k1rakishou.chan.features.embed.AddedTextSpan
+import com.github.k1rakishou.chan.features.embed.withoutAddedText
 import com.github.k1rakishou.chan.ui.helper.AppResources
 import com.github.k1rakishou.core_spannable.PostLinkable
 import com.github.k1rakishou.core_themes.ThemeEngine
@@ -34,7 +36,7 @@ class GigglegridPostExtrasText(
     ownVote: Boolean? = null,
     now: Long = System.currentTimeMillis()
   ): CharSequence {
-    val commentWithoutExtras = strip(comment)
+    val commentWithoutExtras = comment.withoutAddedText(ExtrasSpan::class.java)
     if (extras == null || extras.isEmpty) {
       return commentWithoutExtras
     }
@@ -157,7 +159,7 @@ class GigglegridPostExtrasText(
     return builder.append('\n').append(pollStatus(appResources, poll, now))
   }
 
-  private class ExtrasSpan
+  private class ExtrasSpan : AddedTextSpan()
 
   private class PollBarSpan(private val fraction: Float, private val color: () -> Int) : LineBackgroundSpan {
     override fun drawBackground(
@@ -182,26 +184,6 @@ class GigglegridPostExtrasText(
 
   companion object {
     private const val BAR_ALPHA = 0x50000000
-
-    /**
-     * The extras are not a part of what the author of the post has written, so they must not be quoted or copied.
-     * */
-    fun strip(comment: CharSequence): CharSequence {
-      val spanned = comment as? Spanned
-        ?: return comment
-
-      val spans = spanned.getSpans(0, spanned.length, ExtrasSpan::class.java)
-      if (spans.isEmpty()) {
-        return comment
-      }
-
-      val builder = SpannableStringBuilder(comment)
-      spans.forEach { span ->
-        builder.delete(builder.getSpanStart(span), builder.getSpanEnd(span))
-        builder.removeSpan(span)
-      }
-      return builder
-    }
 
     fun optionMark(isSelected: Boolean, multipleChoice: Boolean): String {
       return when {

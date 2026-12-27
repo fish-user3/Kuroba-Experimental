@@ -47,6 +47,7 @@ sealed class KurobaSettingKey(val raw: String) {
     data object ForceShiftPostComment : Application("ForceShiftPostComment")
     data object PostMultipleImagesCompactMode : Application("PostMultipleImagesCompactMode")
 
+    data object ShowLinkEmbeds : Application("ShowLinkEmbeds")
     data object ParseYoutubeTitlesAndDuration : Application("ParseYoutubeTitlesAndDuration")
     data object ParseSoundCloudTitlesAndDuration : Application("ParseSoundCloudTitlesAndDuration")
     data object ParseStreamableTitlesAndDuration : Application("ParseStreamableTitlesAndDuration")

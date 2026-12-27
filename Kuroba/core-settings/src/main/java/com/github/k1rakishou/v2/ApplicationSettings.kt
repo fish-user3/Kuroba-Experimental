@@ -168,6 +168,13 @@ class ApplicationSettings(
     createBooleanSetting(KurobaSettingKey.Application.PostMultipleImagesCompactMode, true)
   }
 
+  val showLinkEmbeds by lazy {
+    createEnumSetting<NetworkContentAutoLoadMode>(
+      clazz = NetworkContentAutoLoadMode::class.java,
+      key = KurobaSettingKey.Application.ShowLinkEmbeds,
+      default = NetworkContentAutoLoadMode.All
+    )
+  }
   val parseYoutubeTitlesAndDuration by lazy {
     createEnumSetting<NetworkContentAutoLoadMode>(
       clazz = NetworkContentAutoLoadMode::class.java,

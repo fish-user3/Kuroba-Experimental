@@ -33,11 +33,13 @@ import com.github.k1rakishou.chan.core.site.SiteConfiguration
 import com.github.k1rakishou.chan.core.site.loader.ChanLoaderException
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridFeatures
+import com.github.k1rakishou.chan.features.embed.LinkEmbed
+import com.github.k1rakishou.chan.features.embed.YoutubeVideoController
+import com.github.k1rakishou.chan.features.embed.withoutAddedText
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLinkable
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridLiveUpdates
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridMahjongController
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPollController
-import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPostExtrasText
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridSitePageController
 import com.github.k1rakishou.chan.features.gigglegrid.player.GigglegridPlayerController
 import com.github.k1rakishou.chan.features.gigglegrid.voicechat.VoiceChatController
@@ -96,6 +98,7 @@ import com.github.k1rakishou.model.data.post.ChanPostHide
 import com.github.k1rakishou.model.data.post.ChanPostImage
 import com.github.k1rakishou.v2.KurobaSettings
 import com.github.k1rakishou.v2.parameters.BoardPostViewMode
+import com.github.k1rakishou.v2.parameters.NetworkContentAutoLoadMode
 import com.github.k1rakishou.v2.parameters.ReplyMode
 import dagger.Lazy
 import kotlinx.coroutines.CoroutineName
@@ -688,11 +691,17 @@ class ThreadLayout @JvmOverloads constructor(
   }
 
   override fun clipboardPost(post: ChanPost) {
-    AndroidUtils.setClipboardContent("Post text", GigglegridPostExtrasText.strip(post.postComment.comment()).toString())
+    AndroidUtils.setClipboardContent("Post text", post.postComment.comment().withoutAddedText().toString())
     showToast(context, R.string.post_text_copied)
   }
 
   override fun openLink(link: String) {
+    val embed = LinkEmbed.of(link)
+    if (embed is LinkEmbed.Youtube && kurobaSettings.application.showLinkEmbeds.readBlocking() != NetworkContentAutoLoadMode.None) {
+      callback.presentController(YoutubeVideoController(context, embed, link, ::openRegularLinkInternal), animated = true)
+      return
+    }
+
     val extension = MimeTypeMap.getFileExtensionFromUrl(link)
     if (extension.isNotEmpty()) {
       val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)

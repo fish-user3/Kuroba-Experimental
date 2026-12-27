@@ -321,6 +321,19 @@ class AppearanceSettingsScreenBuilder(
     ) {
       addSetting(
         SettingUiElement.Items(
+          title = { appResources.string(R.string.setting_link_embeds) },
+          description = { appResources.string(R.string.setting_link_embeds_description) },
+          items = NetworkContentAutoLoadMode.entries.toList(),
+          selectionType = SettingUiElement.SelectionType.Multiple("link_embeds"),
+          itemNameMapper = { loadMode -> networkContentAutoLoadNameMapper(loadMode) },
+          setting = kurobaSettings.application.showLinkEmbeds
+            as AbstractKurobaSetting<NetworkContentAutoLoadMode, NetworkContentAutoLoadMode>,
+          requiresPostListRefresh = true
+        )
+      )
+
+      addSetting(
+        SettingUiElement.Items(
           title = { appResources.string(R.string.setting_youtube_title_and_durations) },
           description = { appResources.string(R.string.setting_youtube_title_and_durations_description) },
           items = NetworkContentAutoLoadMode.entries.toList(),

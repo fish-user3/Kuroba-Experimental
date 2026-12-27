@@ -9,6 +9,7 @@ import com.github.k1rakishou.chan.core.image.loader.KurobaImageLoader
 import com.github.k1rakishou.chan.core.loader.impl.Chan4CloudFlareImagePreloader
 import com.github.k1rakishou.chan.core.loader.impl.GigglegridPostExtrasLoader
 import com.github.k1rakishou.chan.core.loader.impl.InlineEmoteLoader
+import com.github.k1rakishou.chan.core.loader.impl.LinkEmbedLoader
 import com.github.k1rakishou.chan.core.loader.impl.PostExtraContentLoader
 import com.github.k1rakishou.chan.core.loader.impl.PostHighlightFilterLoader
 import com.github.k1rakishou.chan.core.loader.impl.PrefetchLoader
@@ -81,6 +82,26 @@ class LoaderModule {
       chanThreadManager,
       siteManager,
       kurobaImageLoader
+    )
+  }
+
+  @Provides
+  @Singleton
+  fun provideLinkEmbedLoader(
+    appContext: Context,
+    kurobaSettings: KurobaSettings,
+    chanThreadManager: Lazy<ChanThreadManager>,
+    kurobaImageLoader: Lazy<KurobaImageLoader>,
+    proxiedOkHttpClient: Lazy<ProxiedOkHttpClient>
+  ): LinkEmbedLoader {
+    deps("LinkEmbedLoader")
+
+    return LinkEmbedLoader(
+      appContext,
+      kurobaSettings,
+      chanThreadManager,
+      kurobaImageLoader,
+      proxiedOkHttpClient
     )
   }
 

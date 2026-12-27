@@ -6,6 +6,7 @@ import android.text.Spanned
 import android.webkit.PermissionRequest
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPoll
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostExtras
+import com.github.k1rakishou.chan.features.embed.withoutAddedText
 import com.github.k1rakishou.chan.features.gigglegrid.oekaki.GifEncoder
 import com.github.k1rakishou.chan.features.gigglegrid.oekaki.OekakiController
 import com.github.k1rakishou.chan.features.gigglegrid.oekaki.OekakiDrawing
@@ -74,8 +75,8 @@ class GigglegridDrawingAndTextTest {
     val withPoll = extrasText.apply(comment, GigglegridPostExtras(poll = poll, score = 2), URL, isCatalog = false, now = 0)
 
     assertTrue(withPoll.startsWith("comment\n\nQ?\n\u25CB A \u2014 1 (25%)"))
-    assertEquals("comment", GigglegridPostExtrasText.strip(withPoll).toString())
-    assertEquals("comment", GigglegridPostExtrasText.strip(SpannableString(withPoll)).toString())
+    assertEquals("comment", withPoll.withoutAddedText().toString())
+    assertEquals("comment", SpannableString(withPoll).withoutAddedText().toString())
 
     val withScore = extrasText.apply(withPoll, GigglegridPostExtras(score = 3), URL, isCatalog = false, now = 0)
     assertEquals("comment\n\n \u25B2  3  \u25BC ", withScore.toString())

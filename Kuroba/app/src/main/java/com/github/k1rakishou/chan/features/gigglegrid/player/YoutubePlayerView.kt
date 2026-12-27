@@ -2,6 +2,7 @@ package com.github.k1rakishou.chan.features.gigglegrid.player
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -10,6 +11,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.github.k1rakishou.chan.features.embed.LinkEmbed
 import com.github.k1rakishou.common.resumeValueSafe
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.UUID
@@ -22,13 +24,15 @@ class YoutubePlayerView(
   context: Context,
   userAgent: String,
   private val onLinkClicked: (String) -> Unit,
-  private val onCrashed: () -> Unit
+  private val onCrashed: () -> Unit,
+  video: LinkEmbed.Youtube? = null
 ) : WebView(context) {
 
   init {
     // "height: 100%" is 0 on the page otherwise
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
+    setBackgroundColor(Color.BLACK)
     settings.apply {
       javaScriptEnabled = true
       // The player uses it
@@ -69,7 +73,7 @@ class YoutubePlayerView(
     }
 
     // YouTube refuses to play videos without a referrer and wants it to be the id of the app
-    val page = YoutubeEmbed.page(nonce = UUID.randomUUID().toString())
+    val page = YoutubeEmbed.page(nonce = UUID.randomUUID().toString(), video = video)
     loadDataWithBaseURL("https://${context.packageName}/", page, "text/html", "utf-8", null)
   }
 

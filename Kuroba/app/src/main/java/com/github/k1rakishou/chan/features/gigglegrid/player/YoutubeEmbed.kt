@@ -3,6 +3,7 @@ package com.github.k1rakishou.chan.features.gigglegrid.player
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPlayer
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridPostingClient.Companion.string
+import com.github.k1rakishou.chan.features.embed.LinkEmbed
 import com.google.gson.JsonParser
 import java.util.Locale
 import kotlin.math.abs
@@ -15,7 +16,17 @@ internal object YoutubeEmbed {
   const val SCRIPT_THAT_READS_STATE = "typeof playerState === 'function' ? playerState() : null"
   private const val MAX_DRIFT_SEC = 1.5
 
-  fun page(nonce: String): String {
+  /**
+   * @param video is played right away with the controls of YouTube, otherwise the player is controlled by the app
+   * */
+  fun page(nonce: String, video: LinkEmbed.Youtube? = null): String {
+    val playerVars = if (video == null) {
+      "controls: 0, disablekb: 1, fs: 0"
+    } else {
+      "controls: 1, fs: 0, autoplay: 1, start: ${video.startSec}"
+    }
+    val videoId = video?.let { "videoId: '${it.videoId}'," }.orEmpty()
+
     return """
       <!DOCTYPE html>
       <html>
@@ -38,9 +49,10 @@ internal object YoutubeEmbed {
       function onYouTubeIframeAPIReady() {
         player = new YT.Player('player', {
           host: 'https://www.youtube-nocookie.com',
+          $videoId
           width: '100%',
           height: '100%',
-          playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, fs: 0, origin: location.origin },
+          playerVars: { playsinline: 1, rel: 0, $playerVars, origin: location.origin },
           events: {
             onReady: function () { ready = true; },
             onError: function (event) { errorCode = event.data; }

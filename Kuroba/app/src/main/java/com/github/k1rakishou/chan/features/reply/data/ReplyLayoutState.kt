@@ -35,7 +35,7 @@ import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakSt
 import com.github.k1rakishou.chan.core.usecase.ClearPostingCookies
 import com.github.k1rakishou.chan.core.usecase.LoadBoardFlagsUseCase
-import com.github.k1rakishou.chan.features.gigglegrid.GigglegridPostExtrasText
+import com.github.k1rakishou.chan.features.embed.withoutAddedText
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyState
 import com.github.k1rakishou.chan.features.gigglegrid.GigglegridReplyText
 import com.github.k1rakishou.chan.features.posting.PostResult
@@ -531,7 +531,7 @@ class ReplyLayoutState(
 
   fun quote(post: ChanPost, withText: Boolean) {
     val comment = if (withText) {
-      GigglegridPostExtrasText.strip(post.postComment.comment()).toString()
+      post.postComment.comment().withoutAddedText().toString()
     } else {
       null
     }

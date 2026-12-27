@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -206,7 +207,7 @@ class GigglegridPlayerController(
 
     playerView?.let { view ->
       key(view) {
-        AndroidView(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), factory = { view })
+        AndroidView(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clipToBounds(), factory = { view })
       }
 
       if (videoError) {
