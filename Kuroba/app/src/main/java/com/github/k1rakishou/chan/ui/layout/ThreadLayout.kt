@@ -7,12 +7,14 @@ import android.os.Build
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.View
+import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import com.github.k1rakishou.chan.R
+import com.github.k1rakishou.chan.core.base.okhttp.interceptor.CloudFlareInterceptor
 import com.github.k1rakishou.chan.core.concurrency.Debouncer
 import com.github.k1rakishou.chan.core.concurrency.SerializedCoroutineExecutor
 import com.github.k1rakishou.chan.core.helper.ChanLoadProgressEvent
@@ -30,9 +32,11 @@ import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.presenter.ThreadPresenter
 import com.github.k1rakishou.chan.core.presenter.ThreadPresenter.ThreadPresenterCallback
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanCommentParser
 import com.github.k1rakishou.chan.core.site.loader.ChanLoaderException
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.BaseGigglegridSite
 import com.github.k1rakishou.chan.core.site.sites.gigglegrid.GigglegridFeatures
+import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakSt
 import com.github.k1rakishou.chan.features.embed.LinkEmbed
 import com.github.k1rakishou.chan.features.embed.YoutubeVideoController
 import com.github.k1rakishou.chan.features.embed.withoutAddedText
@@ -695,7 +699,30 @@ class ThreadLayout @JvmOverloads constructor(
     showToast(context, R.string.post_text_copied)
   }
 
+  /**
+   * Links to polls have no host
+   * */
+  private fun openVichanPoll(link: String): Boolean {
+    val pollId = VichanCommentParser.pollIdOrNull(link)
+      ?: return false
+    val siteDescriptor = presenter.currentChanDescriptor?.siteDescriptor()
+    val site = siteDescriptor?.let { descriptor -> siteManager.bySiteDescriptorAndActive(descriptor) } as? SoyjakSt
+      ?: return false
+
+    val pollUrl = site.pollUrl(pollId)
+    // WebView has the newer one if it has any
+    val hasCookie = CookieManager.getInstance().getCookie(pollUrl.toString())
+      ?.contains(CloudFlareInterceptor.COOKIE_CF_CLEARANCE) == true
+    val cookies = if (hasCookie) "" else site.requestModifier.getCloudFlareCookies(pollUrl).orEmpty()
+    callback.presentController(GigglegridSitePageController(context, pollUrl, cookies, hasReport = true), true)
+    return true
+  }
+
   override fun openLink(link: String) {
+    if (openVichanPoll(link)) {
+      return
+    }
+
     val embed = LinkEmbed.of(link)
     if (embed is LinkEmbed.Youtube && kurobaSettings.application.showLinkEmbeds.readBlocking() != NetworkContentAutoLoadMode.None) {
       openYoutubeLinkInternal(embed, link)

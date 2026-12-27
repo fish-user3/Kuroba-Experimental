@@ -1,6 +1,7 @@
 package com.github.k1rakishou.chan.ui.captcha.flow
 
 import com.github.k1rakishou.chan.core.manager.ReplyManager
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanPoll
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -25,6 +26,7 @@ class SitePostPage(
   val spoiler: Boolean,
   val formActions: List<String> = emptyList(),
   val checkboxes: Set<String> = emptySet(),
+  val poll: VichanPoll? = null,
   val cookies: String?,
   val onCookies: (String) -> Unit
 ) {
@@ -58,12 +60,6 @@ class SitePostPage(
     data class Error(val message: String) : Answer
     data object Unknown : Answer
   }
-
-  /**
-   * There is something that can only be filled in on the page
-   * */
-  val isPollNeeded: Boolean
-    get() = POLL_ACTION in formActions
 
   /**
    * @param isSupported false if only the page can show it
@@ -140,6 +136,7 @@ class SitePostPage(
       replyManager: ReplyManager,
       formActions: List<String> = emptyList(),
       checkboxes: Set<String> = emptySet(),
+      poll: VichanPoll? = null,
       cookies: String? = null,
       onCookies: (String) -> Unit = {}
     ): SitePostPage {
@@ -158,6 +155,7 @@ class SitePostPage(
         spoiler = files.any { (_, meta) -> meta.spoiler },
         formActions = formActions,
         checkboxes = checkboxes,
+        poll = poll,
         cookies = cookies,
         onCookies = onCookies
       )
@@ -218,6 +216,15 @@ class SitePostPage(
 
     // The script of the site that checks the page was not loaded yet, everything else is still fine
     const val REJECTION_NOT_READY = "missing"
+
+    // The site makes something for every post with it, false while it's still loading
+    const val IS_INTEGRITY_MODULE_READY_SCRIPT = """
+(function() {
+  var entries = performance.getEntriesByType('resource').map(function(entry) { return entry.name.split(/[?#]/)[0]; });
+  function has(regex) { return entries.some(function(name) { return regex.test(name); }); }
+  return !has(/integrity\.js$/) || has(/integrity[^\/]*\.wasm$/);
+})();
+"""
 
     const val CLOSE_REJECTION_SCRIPT = """
 (function() {
@@ -393,6 +400,40 @@ class SitePostPage(
 })(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(boardCode)}, "${threadNo.takeIf { it > 0L } ?: ""}",
   ${gson.toJson(formActions)}, ${gson.toJson(checkboxes)}, ${gson.toJson(FORM_ONLY_CSS)},
   ${gson.toJson(mapOf("text" to form.text, "thread" to form.thread, "board" to form.board, "url" to form.url?.toString()))}, $onlyForm);
+      """.trim()
+    }
+
+    /**
+     * The page adds the inputs of the poll after its button was clicked
+     *
+     * @return a script, its result is "true" once everything is filled
+     * */
+    fun fillPollScript(poll: VichanPoll): String {
+      return """
+(function(checkboxes, choices, expires) {
+  var root = document.querySelector('.kuroba-form #upload_poll');
+  function set(input, value) {
+    input.value = value;
+    ['input', 'change'].forEach(function(name) { input.dispatchEvent(new Event(name, { bubbles: true })); });
+  }
+  function inputs() { return root.querySelectorAll('input[name="poll-choices[]"]'); }
+  if (!root || !inputs().length) { return false; }
+  var names = Object.keys(checkboxes).filter(function(name) { return checkboxes[name]; });
+  var found = names.map(function(name) { return root.querySelector('input[type="checkbox"][name="' + name + '"]'); });
+  var time = root.querySelector('input[name="poll-expires"]');
+  if (found.indexOf(null) >= 0 || (expires && !time)) { return false; }
+  while (inputs().length < choices.length) {
+    var count = inputs().length;
+    var links = root.querySelectorAll('a');
+    if (!links.length) { return false; }
+    links[links.length - 1].click();
+    if (inputs().length <= count) { return false; }
+  }
+  found.forEach(function(checkbox) { if (!checkbox.checked) { checkbox.click(); } });
+  if (expires) { set(time, expires); }
+  choices.forEach(function(choice, index) { set(inputs()[index], choice); });
+  return true;
+})(${gson.toJson(poll.checkboxes)}, ${gson.toJson(poll.choices)}, ${gson.toJson(poll.expires)});
       """.trim()
     }
 

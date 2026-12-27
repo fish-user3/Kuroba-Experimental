@@ -64,6 +64,7 @@ class VichanPageActions(
         fields = fields,
         replyManager = site.replyManager,
         formActions = draft.formActions,
+        poll = draft.poll,
         checkboxes = if (chanDescriptor is ChanDescriptor.CatalogDescriptor) draft.threadOptions else emptySet(),
         cookies = site.requestModifier.getCloudFlareCookies(url),
         onCookies = { cookies -> storeCloudFlareCookies(url, cookies) }

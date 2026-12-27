@@ -29,8 +29,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.manager.ApplicationVisibilityListener
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePageReport
+import com.github.k1rakishou.chan.ui.compose.components.KurobaComposeTextBarButton
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
+import com.github.k1rakishou.common.AndroidUtils
 import com.github.k1rakishou.common.CookieBuilder
+import com.google.gson.JsonParser
 import kotlinx.coroutines.Job
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -42,7 +46,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 class GigglegridSitePageController(
   context: Context,
   private val pageUrl: HttpUrl,
-  private val cookies: String
+  private val cookies: String,
+  private val hasReport: Boolean = false
 ) : GigglegridDialogController(context) {
   private var webView by mutableStateOf<WebView?>(null)
   private var error by mutableStateOf<String?>(null)
@@ -162,6 +167,28 @@ class GigglegridSitePageController(
       modifier = Modifier.fillMaxWidth().weight(1f),
       factory = { currentWebView }
     )
+
+    if (hasReport) {
+      GigglegridDialogButtons {
+        KurobaComposeTextBarButton(
+          text = getString(R.string.flow_captcha_copy_report),
+          onClick = { copyReport(currentWebView) }
+        )
+      }
+    }
+  }
+
+  // Only the page itself, no cookies
+  private fun copyReport(currentWebView: WebView) {
+    if (!isSiteUrl(currentWebView.url, pageUrl)) {
+      return
+    }
+
+    currentWebView.evaluateJavascript("document.documentElement.outerHTML.slice(0, $MAX_REPORT_LENGTH)") { json ->
+      val html = runCatching { JsonParser.parseString(json).asString }.getOrNull().orEmpty()
+      AndroidUtils.setClipboardContent("Report", SitePageReport.cleanHtml(html))
+      showToast(getString(R.string.flow_captcha_report_copied))
+    }
   }
 
   private fun requestMicrophone(request: PermissionRequest) {
@@ -287,6 +314,8 @@ class GigglegridSitePageController(
   }
 
   companion object {
+    private const val MAX_REPORT_LENGTH = 40_000
+
     internal fun isSiteUrl(url: String?, siteUrl: HttpUrl): Boolean {
       val httpUrl = url?.toHttpUrlOrNull()
         ?: return false

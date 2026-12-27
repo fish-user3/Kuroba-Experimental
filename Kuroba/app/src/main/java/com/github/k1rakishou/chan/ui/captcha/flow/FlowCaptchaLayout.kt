@@ -26,6 +26,7 @@ import com.github.k1rakishou.chan.ui.captcha.CaptchaHolder
 import com.github.k1rakishou.chan.ui.captcha.chan4.Chan4CaptchaLayout
 import com.github.k1rakishou.chan.ui.controller.base.Controller
 import com.github.k1rakishou.chan.ui.theme.widget.ColorizableButton
+import com.github.k1rakishou.chan.ui.theme.widget.ColorizableProgressBar
 import com.github.k1rakishou.chan.ui.theme.widget.ColorizableTextView
 import com.github.k1rakishou.chan.ui.theme.widget.TouchBlockingFrameLayout
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils
@@ -37,6 +38,7 @@ import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.SiteDescriptor
+import com.github.k1rakishou.v2.KurobaSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -58,6 +60,8 @@ class FlowCaptchaLayout(
   lateinit var captchaHolder: CaptchaHolder
   @Inject
   lateinit var appConstants: AppConstants
+  @Inject
+  lateinit var kurobaSettings: KurobaSettings
 
   private val scope = KurobaCoroutineScope()
   private val container = CaptchaColumn(context)
@@ -160,7 +164,7 @@ class FlowCaptchaLayout(
     webView.setBackgroundColor(Color.WHITE)
     frame.webView = webView
 
-    val window = SitePageWindow(page, frame)
+    val window = SitePageWindow(page, frame, kurobaSettings.application.showPostingDetails.read())
     val loader = SitePostPageLoader(webView, page, window)
     window.addButtons(loader)
 
@@ -294,14 +298,14 @@ class FlowCaptchaLayout(
   }
 
   /**
-   * The page of the site with the buttons below it
+   * The page of the site with the buttons below it. There is only a loading view while the user has nothing to do.
    * */
   private inner class SitePageWindow(
     private val page: SitePostPage,
-    private val frame: SitePageFrame
+    private val frame: SitePageFrame,
+    private val alwaysShowDetails: Boolean
   ) : SitePostPageLoader.Window {
     val pageMessage = when {
-      page.isPollNeeded -> getString(R.string.flow_captcha_fill_poll)
       !page.captchaInApp -> getString(R.string.flow_captcha_own_button)
       page.files.isEmpty() -> getString(R.string.flow_captcha_post_on_site)
       else -> getString(R.string.flow_captcha_post_on_site_with_files, page.files.size)
@@ -311,6 +315,10 @@ class FlowCaptchaLayout(
     private val pageButtons = LinearLayout(context)
     private var loadingView: View? = null
     private var captchaLayout: Chan4CaptchaLayout? = null
+    private var isPageShown = false
+    private var areDetailsShown = alwaysShowDetails
+    private val detailButtons = mutableListOf<View>(browserButton)
+    private lateinit var moreButton: View
 
     fun addButtons(loader: SitePostPageLoader) {
       browserButton.text = getString(R.string.flow_captcha_open_in_browser)
@@ -320,9 +328,13 @@ class FlowCaptchaLayout(
         AppModuleAndroidUtils.openLink(page.url.toString())
       }
 
-      addPageButton(R.string.flow_captcha_whole_page) { loader.toggleWholePage() }
+      moreButton = addPageButton(R.string.flow_captcha_more) {
+        areDetailsShown = true
+        updateVisibility()
+      }
+      detailButtons += addPageButton(R.string.flow_captcha_whole_page) { loader.toggleWholePage() }
       addPageButton(R.string.send) { loader.sendFromPage() }
-      addPageButton(R.string.flow_captcha_copy_report) {
+      detailButtons += addPageButton(R.string.flow_captcha_copy_report) {
         scope.launch {
           AndroidUtils.setClipboardContent("Report", loader.createReport())
           showStatus(getString(R.string.flow_captcha_report_copied))
@@ -335,20 +347,28 @@ class FlowCaptchaLayout(
       }
     }
 
-    private fun addPageButton(@StringRes textId: Int, onClick: () -> Unit) {
+    private fun addPageButton(@StringRes textId: Int, onClick: () -> Unit): View {
       val button = ColorizableButton(context)
       button.text = getString(textId)
       button.setOnClickListener { onClick() }
       pageButtons.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+      return button
     }
 
     /**
      * The button of the page must not be used before the page is ready
      * */
     fun addLoadingView() {
-      val view = ColorizableTextView(context)
+      val textView = ColorizableTextView(context)
+      textView.gravity = Gravity.CENTER
+      textView.setPadding(0, dp(8f), 0, 0)
+      textView.text = getString(R.string.flow_captcha_posting)
+
+      val view = LinearLayout(context)
+      view.orientation = LinearLayout.VERTICAL
       view.gravity = Gravity.CENTER
-      view.text = getString(R.string.flow_captcha_page_loading)
+      view.addView(ColorizableProgressBar(context), dp(PROGRESS_SIZE_DP), dp(PROGRESS_SIZE_DP))
+      view.addView(textView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
       view.setBackgroundColor(themeEngine.chanTheme.backColor)
       view.isClickable = true
       frame.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -380,10 +400,11 @@ class FlowCaptchaLayout(
 
     override fun onPageLoading() {
       loadingView?.visibility = VISIBLE
+      updateVisibility()
     }
 
     override fun showPage(message: String?) {
-      if (message != null || statusView.visibility != VISIBLE) {
+      if (message != null || !isPageShown) {
         showStatus(message ?: pageMessage)
       }
       switchTo(isPage = true)
@@ -392,7 +413,8 @@ class FlowCaptchaLayout(
     override fun showCaptcha() = switchTo(isPage = false)
 
     private fun switchTo(isPage: Boolean) {
-      listOf(statusView, browserButton, pageButtons).forEach { view -> view.visibility = if (isPage) VISIBLE else GONE }
+      isPageShown = isPage
+      updateVisibility()
       // It still waits for the captcha while the page is shown
       captchaLayout?.visibility = if (isPage) GONE else VISIBLE
       frame.webViewHeight = when {
@@ -400,6 +422,15 @@ class FlowCaptchaLayout(
         loadingView != null -> dp(MIN_PAGE_HEIGHT_DP).coerceAtMost(maxPageHeight)
         else -> maxPageHeight
       }
+    }
+
+    private fun updateVisibility() {
+      val isLoading = loadingView?.visibility == VISIBLE
+      val isPageUsed = isPageShown && (!isLoading || alwaysShowDetails)
+
+      listOf(statusView, pageButtons).forEach { view -> view.visibility = if (isPageUsed) VISIBLE else GONE }
+      detailButtons.forEach { view -> view.visibility = if (isPageUsed && areDetailsShown) VISIBLE else GONE }
+      moreButton.visibility = if (areDetailsShown) GONE else VISIBLE
     }
 
     override fun onCaptchaRejected(message: String) {
@@ -412,7 +443,10 @@ class FlowCaptchaLayout(
     override fun showMessage(text: String) = showStatus(text)
 
     override fun setPageHeight(heightDp: Int?) {
-      loadingView?.visibility = GONE
+      if (loadingView?.visibility == VISIBLE) {
+        loadingView?.visibility = GONE
+        updateVisibility()
+      }
       frame.webViewHeight = heightDp
         ?.let { height -> dp(height.toFloat().coerceAtLeast(MIN_PAGE_HEIGHT_DP)).coerceAtMost(maxPageHeight) }
         ?: maxPageHeight
@@ -453,6 +487,7 @@ class FlowCaptchaLayout(
     private const val MAX_ERROR_LENGTH = 64
     private const val SITE_PAGE_HEIGHT_DP = 1200f
     private const val MIN_PAGE_HEIGHT_DP = 120f
+    private const val PROGRESS_SIZE_DP = 40f
     private const val MIN_CAPTCHA_HEIGHT_DP = 320f
     private const val WIDGET_HEIGHT_DP = 560f
     private const val MAX_SCREEN_HEIGHT_PART = 0.75f

@@ -9,19 +9,18 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * What the post form of the site has besides the usual fields and files.
  *
- * @param withPoll the poll is filled in on the page of the site
  * @param threadOptions names of the checkboxes, only for new threads
  * */
 data class VichanPostDraft(
   val embedUrl: String = "",
-  val withPoll: Boolean = false,
+  val poll: VichanPoll? = null,
   val threadOptions: Set<String> = emptySet()
 ) {
   // The site only shows those parts of the form after they were clicked
   val formActions: List<String>
     get() = listOfNotNull(
       "upload-embed".takeIf { embedUrl.isNotEmpty() },
-      SitePostPage.POLL_ACTION.takeIf { withPoll }
+      SitePostPage.POLL_ACTION.takeIf { poll != null }
     )
 
   companion object {

@@ -47,6 +47,11 @@ internal class SitePageReport(
     private const val MAX_EVENT_LENGTH = 300
     private const val MAX_STATE_LENGTH = 3000
     private val NUMBERS_REGEX = Regex("\\d{4,}")
+    private val PRIVATE_REGEX = Regex(
+      "[A-Za-z0-9+/=_-]{24,}|\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b|" +
+        "\\b(?:[0-9a-fA-F]{1,4}:){4,7}[0-9a-fA-F]{0,4}"
+    )
+    private val SPACES_REGEX = Regex("\\s*\\n\\s*")
     private val URL_REGEX = Regex("https?://[^\\s'\"()]+")
 
     /**
@@ -58,6 +63,13 @@ internal class SitePageReport(
     }
 
     fun shortUrl(url: Uri): String = shortUrl(url.toString())
+
+    /**
+     * Without everything that may belong to the user (tokens, IPs)
+     * */
+    fun cleanHtml(html: String): String {
+      return PRIVATE_REGEX.replace(html, "(removed)").replace(SPACES_REGEX, "\n")
+    }
 
     fun cleanMessage(message: String): String {
       return URL_REGEX.replace(message) { match -> shortUrl(match.value) }.take(200)

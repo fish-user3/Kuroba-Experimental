@@ -106,6 +106,7 @@ sealed class KurobaSettingKey(val raw: String) {
 
     data object CrashOnSafeThrow : Application("CrashOnSafeThrow")
     data object VerboseLogs : Application("VerboseLogs")
+    data object ShowPostingDetails : Application("ShowPostingDetails")
     data object CheckUpdateApkVersionCode : Application("CheckUpdateApkVersionCode")
     data object FunThingsAreFun : Application("FunThingsAreFun")
     data object Force4chanBirthdayMode : Application("Force4chanBirthdayMode")

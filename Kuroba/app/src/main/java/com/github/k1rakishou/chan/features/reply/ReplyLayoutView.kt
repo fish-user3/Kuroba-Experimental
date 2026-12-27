@@ -37,6 +37,7 @@ import com.github.k1rakishou.chan.features.reply.data.ReplyFileAttachable
 import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutState
 import com.github.k1rakishou.chan.features.reply.data.ReplyLayoutVisibility
 import com.github.k1rakishou.chan.features.reply.left.VichanEmbedComposerController
+import com.github.k1rakishou.chan.features.reply.left.VichanPollComposerController
 import com.github.k1rakishou.chan.features.reply.left.VichanReplyButton
 import com.github.k1rakishou.chan.features.search.remotemedia.ImageSearchController
 import com.github.k1rakishou.chan.ui.compose.providers.ComposeEntrypoint
@@ -408,6 +409,11 @@ class ReplyLayoutView @JvmOverloads constructor(
         context = context,
         initialValue = draftFlow.value.embedUrl.ifEmpty { null },
         onChanged = { url -> draftFlow.update { draft -> draft.copy(embedUrl = url.orEmpty()) } }
+      )
+      VichanReplyButton.Poll -> VichanPollComposerController(
+        context = context,
+        initialValue = draftFlow.value.poll,
+        onChanged = { poll -> draftFlow.update { draft -> draft.copy(poll = poll) } }
       )
     }
 

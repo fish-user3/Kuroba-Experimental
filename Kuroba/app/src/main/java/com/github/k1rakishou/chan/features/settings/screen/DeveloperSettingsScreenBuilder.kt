@@ -70,6 +70,14 @@ class DeveloperSettingsScreenBuilder(
       )
 
       addSetting(
+        SettingUiElement.Bool(
+          title = { appResources.string(R.string.settings_show_posting_details) },
+          description = { appResources.string(R.string.settings_show_posting_details_description) },
+          setting = kurobaSettings.application.showPostingDetails
+        )
+      )
+
+      addSetting(
         SettingUiElement.Link(
           composeKey = "CrashApp",
           title = { appResources.string(R.string.settings_crash_app) },

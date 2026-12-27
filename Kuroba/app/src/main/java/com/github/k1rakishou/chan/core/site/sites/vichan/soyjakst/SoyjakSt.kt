@@ -83,6 +83,13 @@ class SoyjakSt : BaseVichanSite(
     )
   }
 
+  fun pollUrl(pollId: Long): HttpUrl {
+    return urlHandler.rootUrl.newBuilder()
+      .encodedPath("/poll.php")
+      .addQueryParameter("id", pollId.toString())
+      .build()
+  }
+
   override fun hasSiteFeature(siteFeature: SiteConfiguration.SiteFeature): Boolean {
     return super.hasSiteFeature(siteFeature)
       || siteFeature == SiteConfiguration.SiteFeature.Posting

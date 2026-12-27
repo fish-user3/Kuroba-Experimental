@@ -380,6 +380,9 @@ class ApplicationSettings(
   val verboseLogs by lazy {
     createBooleanSetting(KurobaSettingKey.Application.VerboseLogs, applicationSettingsParameters.isDevOrBetaBuild())
   }
+  val showPostingDetails by lazy {
+    createBooleanSetting(KurobaSettingKey.Application.ShowPostingDetails, false)
+  }
   val checkUpdateApkVersionCode by lazy {
     createBooleanSetting(KurobaSettingKey.Application.CheckUpdateApkVersionCode, true)
   }

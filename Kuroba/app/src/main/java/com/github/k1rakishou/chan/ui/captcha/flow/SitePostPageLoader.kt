@@ -68,13 +68,15 @@ internal class SitePostPageLoader(
   private var isCaptchaInApp = page.captchaInApp
   private var solvedCaptcha: Map<String, String>? = null
   private var filledAt = 0L
+  private var isPollFilled = false
 
   // The user has already tapped the send button of the app, that counts for one tap on the button of the page
-  private var ownSend = if (page.captchaInApp || page.isPollNeeded) OwnSend.Done else OwnSend.Waiting
+  private var ownSend = if (page.captchaInApp) OwnSend.Done else OwnSend.Waiting
   private var tappedAt = 0L
   private var popupShownAt = 0L
   private var sendNotBefore = 0L
   private var wasSentAgainOnPage = false
+  private var startedAt = SystemClock.elapsedRealtime()
   private var finishedAt = 0L
   private var blockedPagesCount = 0
   private var startedPagesCount = 0
@@ -284,7 +286,8 @@ internal class SitePostPageLoader(
     when (ownSend) {
       OwnSend.Waiting -> {
         // The scripts of the site load other scripts, the post is rejected when one of them is not there yet
-        val isLoading = now - lastSiteRequestTime < SITE_REQUESTS_WAIT_TIME_MS && now - filledAt < MAX_SITE_REQUESTS_WAIT_TIME_MS
+        val isLoading = now - filledAt < MAX_SITE_REQUESTS_WAIT_TIME_MS
+          && (now - lastSiteRequestTime < SITE_REQUESTS_WAIT_TIME_MS || !evaluate(SitePostPage.IS_INTEGRITY_MODULE_READY_SCRIPT))
         if (filesState == FilesState.Waiting || isLoading || now < sendNotBefore) {
           return true
         }
@@ -370,14 +373,39 @@ internal class SitePostPageLoader(
 
     val now = SystemClock.elapsedRealtime()
     if (formFilled) {
-      if (reloadRejectedPage() || sendWithTapOfUser()) {
+      if (reloadRejectedPage() || !fillPoll() || sendWithTapOfUser()) {
         return
       }
       updateContentHeight()
-    } else if (pageFinished && now - finishedAt > NO_FORM_WAIT_TIME_MS) {
+    } else if (pageFinished && now - finishedAt > NO_FORM_WAIT_TIME_MS || now - startedAt > PAGE_LOAD_TIME_MS) {
       // Something else (like the check of CloudFlare) that the user has to see
       window.setPageHeight(null)
     }
+  }
+
+  /**
+   * The user does it on the page when that's not possible, the post must not be sent without it
+   *
+   * @return false while it's not known yet
+   * */
+  private suspend fun fillPoll(): Boolean {
+    val poll = page.poll
+    if (poll == null || isPollFilled) {
+      return true
+    }
+
+    isPollFilled = evaluate(SitePostPage.fillPollScript(poll))
+    if (!isPollFilled && SystemClock.elapsedRealtime() - filledAt < POLL_WAIT_TIME_MS) {
+      return false
+    }
+
+    if (!isPollFilled) {
+      report.add("the poll can't be filled, page: ${evaluateForString(SitePostPage.REPORT_SCRIPT)}")
+      isPollFilled = true
+      ownSend = OwnSend.Done
+      window.showMessage(getString(R.string.flow_captcha_fill_poll))
+    }
+    return true
   }
 
   private suspend fun updateContentHeight() {
@@ -697,8 +725,10 @@ internal class SitePostPageLoader(
       report.add("page started ${SitePageReport.shortUrl(url)}")
       attachJob?.cancel()
       filesState = if (page.files.isEmpty()) FilesState.Added else FilesState.Waiting
+      startedAt = SystemClock.elapsedRealtime()
       pageFinished = false
       formFilled = false
+      isPollFilled = false
       filledAt = 0L
       if (ownSend == OwnSend.Tapped) {
         // It may have been sent
@@ -930,8 +960,9 @@ internal class SitePostPageLoader(
     private const val FILES_DIR_PREFIX = "post_"
     private const val THREAD_IMAGES_HOST = "i.4cdn.org"
     private const val ABOUT_BLANK = "about:blank"
-    private const val SITE_REQUESTS_WAIT_TIME_MS = 1_500L
+    private const val SITE_REQUESTS_WAIT_TIME_MS = 1_000L
     private const val MAX_SITE_REQUESTS_WAIT_TIME_MS = 10_000L
+    private const val POLL_WAIT_TIME_MS = 5_000L
     private const val POPUP_WAIT_TIME_MS = 3_000L
     private const val SEND_AGAIN_ON_PAGE_AFTER_MS = 5_000L
     private const val SEND_AGAIN_AFTER_MS = 10_000L

@@ -1,5 +1,7 @@
 package com.github.k1rakishou.chan.core.site.sites
 
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanCommentParser
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanPoll
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostDraft
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanThumbnailUrls
 import com.github.k1rakishou.chan.core.site.http.addOriginHeader
@@ -208,10 +210,30 @@ class SitePostPageTest {
     assertEquals("https://youtu.be/VzSFshENl3I", SoyjakStApi.embeddedVideoUrl(html))
     assertNull(SoyjakStApi.embeddedVideoUrl("""<div data-video="&quot;><script>"></div>"""))
 
-    val draft = VichanPostDraft(embedUrl = "https://youtu.be/VzSFshENl3I", withPoll = true)
+    val draft = VichanPostDraft(embedUrl = "https://youtu.be/VzSFshENl3I", poll = VichanPoll(listOf("a", "b")))
     assertEquals(listOf("upload-embed", "upload-poll"), draft.formActions)
     assertNull(VichanPostDraft.parseEmbedUrl("javascript:alert(1)"))
     assertNull(VichanPostDraft.parseEmbedUrl("https://example.com/" + "a".repeat(200)))
+  }
+
+  @Test
+  fun `polls of vichan`() {
+    assertNull(VichanPoll.create(listOf("a", " ", ""), false, false, false, ""))
+    val poll = VichanPoll.create(listOf(" a ", "", "\"]);alert(1);//</script>"), true, false, false, " 2 days ")!!
+    assertEquals(2, poll.choices.size)
+    assertEquals("a" to "2 days", poll.choices.first() to poll.expires)
+
+    val script = SitePostPage.fillPollScript(poll)
+    assertFalse(script.contains("</script>"))
+    assertFalse(Regex("(?<!\\\\)\"\\]\\);alert").containsMatchIn(script))
+
+    assertEquals(123L, VichanCommentParser.pollIdOrNull("/poll.php?id=123"))
+    listOf("/poll.php?id=1&x=2", "https://example.com/poll.php?id=1", "/poll.php?id=").forEach { link ->
+      assertNull(VichanCommentParser.pollIdOrNull(link))
+    }
+
+    val html = "<input value=\"0123456789abcdef0123456789abcdef\"> 10.20.30.40 <b>Choice</b> 12"
+    assertEquals("<input value=\"(removed)\"> (removed) <b>Choice</b> 12", SitePageReport.cleanHtml(html))
   }
 
   @Test

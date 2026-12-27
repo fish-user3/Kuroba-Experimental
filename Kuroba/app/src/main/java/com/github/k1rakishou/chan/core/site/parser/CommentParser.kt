@@ -477,7 +477,7 @@ open class CommentParser(
     )
   }
 
-  private fun handleIframe(
+  protected open fun handleIframe(
     post: ChanPostBuilder,
     anchorTag: HtmlTag
   ): CharSequence {

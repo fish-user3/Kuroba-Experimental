@@ -526,7 +526,7 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_solve">Solve the captcha to be able to post</string>
     <string name="flow_captcha_verifying">Verifying, this may take a while…</string>
     <string name="flow_captcha_own_button">Your post is sent as soon as the page of the site is ready. If the site asks for something, do that first.</string>
-    <string name="flow_captcha_fill_poll">Fill in the poll on the page of the site, then tap Send.</string>
+    <string name="flow_captcha_fill_poll">The poll could not be filled in automatically. Fill it in on the page of the site, then tap Send.</string>
     <string name="flow_captcha_post_on_site">Solve the captcha if there is one, then tap Send.</string>
     <string name="flow_captcha_post_on_site_with_files">Your %1$d file(s) are added automatically. Solve the captcha if there is one, then tap Send.</string>
     <string name="flow_captcha_attach_files_manually">Your files could not be added automatically. Tap the file button to add them, then solve the captcha if there is one and send it.</string>
@@ -537,7 +537,8 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_open_in_browser">Copy the text and open the browser</string>
     <string name="flow_captcha_text_copied">Your text was copied, paste it in the browser. Files have to be added there too.</string>
     <string name="flow_captcha_whole_page">Whole page</string>
-    <string name="flow_captcha_page_loading">Loading the page of the site…</string>
+    <string name="flow_captcha_posting">Posting…</string>
+    <string name="flow_captcha_more">More</string>
     <string name="flow_captcha_page_rejected">The site didn\'t accept its own check of the page, so it was loaded again. Your post is still there, tap Send again once the page is back.</string>
     <string name="flow_captcha_page_not_ready">The page of the site was not ready yet. Your post is sent again in a few seconds.</string>
     <string name="flow_captcha_copy_report">Copy report</string>
@@ -932,6 +933,8 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="settings_force_low_ram_device_description">This setting should only be used by old devices with less than ~2GB of memory (very approximate number because this heavily depends on the device). It will enable some additional optimizations and attempt to reduce the amount of memory that is used by memory caches. Additionally it will force media viewer view pager to only have 1 offscreen page instead of 2 (which should reduce OutOfMemory and other similar crashes).</string>
     <string name="settings_open_logs">View logs</string>
     <string name="settings_verbose_logs">Verbose logs</string>
+    <string name="settings_show_posting_details">Show details while posting</string>
+    <string name="settings_show_posting_details_description">Shows the status and all buttons (like \"Copy report\") in the window that sends a post with the page of the site</string>
     <string name="settings_crash_app">Crash the app</string>
     <string name="settings_clear_file_cache">Clear \'%1$s\' disk cache</string>
     <string name="settings_clear_file_cache_bottom_description">%1$s cache: %2$s / %3$s</string>
@@ -1807,6 +1810,11 @@ Actual error: \'%1$s\'</string>
     <string name="gigglegrid_microphone_request_description">Other people in the voice chat will hear you until you close this window</string>
     <string name="vichan_embed">Embed</string>
     <string name="vichan_embed_description">Link to the video (for example from YouTube)</string>
+    <string name="vichan_poll_description">The text of your post is the question</string>
+    <string name="vichan_poll_hide_results">Hide the results</string>
+    <string name="vichan_poll_reveal_on_expiration">Show the results after the end</string>
+    <string name="vichan_poll_expires">Ends in (optional, for example 2 days)</string>
+    <string name="vichan_poll_show">Show the poll</string>
     <string name="vichan_embed_bad_url">This is not a valid link</string>
     <string name="vichan_thread_show_ids">Poster IDs</string>
     <string name="vichan_thread_images_only">Images only</string>
