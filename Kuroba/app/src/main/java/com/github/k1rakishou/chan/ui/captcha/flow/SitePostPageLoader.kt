@@ -6,6 +6,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.util.Base64
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
@@ -65,6 +68,13 @@ internal class SitePostPageLoader(
   private var isCaptchaInApp = page.captchaInApp
   private var solvedCaptcha: Map<String, String>? = null
   private var filledAt = 0L
+
+  // The user has already tapped the send button of the app, that counts for one tap on the button of the page
+  private var ownSend = if (page.captchaInApp || page.isPollNeeded) OwnSend.Done else OwnSend.Waiting
+  private var tappedAt = 0L
+  private var popupShownAt = 0L
+  private var sendNotBefore = 0L
+  private var wasSentAgainOnPage = false
   private var finishedAt = 0L
   private var blockedPagesCount = 0
   private var startedPagesCount = 0
@@ -75,6 +85,8 @@ internal class SitePostPageLoader(
   private var formSubmitted = false
   @Volatile
   private var lastBackgroundPostTime = 0L
+  @Volatile
+  private var lastSiteRequestTime = 0L
 
   /**
    * The page is visible, so it shows the errors by itself
@@ -90,13 +102,15 @@ internal class SitePostPageLoader(
       while (formFilled && filesState == FilesState.Waiting) {
         delay(FAST_FORM_INTERVAL_MS)
       }
+      val startTime = SystemClock.elapsedRealtime()
       if (!clickSend()) {
         window.showMessage(getString(R.string.flow_captcha_use_button_of_page))
         return@launch
       }
 
       delay(PAGE_SEND_WAIT_TIME_MS)
-      val messageId = if (formSubmitted) R.string.flow_captcha_send_clicked else R.string.flow_captcha_not_sent
+      val isSent = formSubmitted || lastBackgroundPostTime >= startTime
+      val messageId = if (isSent) R.string.flow_captcha_send_clicked else R.string.flow_captcha_not_sent
       window.showMessage(getString(messageId))
     }
   }
@@ -210,6 +224,19 @@ internal class SitePostPageLoader(
     val startTime = SystemClock.elapsedRealtime()
 
     while (SystemClock.elapsedRealtime() - startTime < SEND_BUTTON_WAIT_TIME_MS) {
+      if (!page.captchaInApp) {
+        val button = findSendButton()
+        if (button.position != null) {
+          tapPage(button.position)
+          return true
+        }
+        if (button.isPopupShown) {
+          return false
+        }
+        delay(FORM_INTERVAL_MS)
+        continue
+      }
+
       val result = evaluateForString(SitePostPage.SEND_SCRIPT)?.trim('"')
       if (result != SitePostPage.SEND_BUTTON_DISABLED) {
         return result == SitePostPage.SEND_BUTTON_CLICKED
@@ -217,6 +244,86 @@ internal class SitePostPageLoader(
       delay(FORM_INTERVAL_MS)
     }
 
+    return false
+  }
+
+  private suspend fun findSendButton(): SitePostPage.SendButton {
+    return SitePostPage.parseSendButton(evaluateForString(SitePostPage.FIND_SEND_BUTTON_SCRIPT))
+  }
+
+  /**
+   * Passes the tap of the user on
+   * */
+  private fun tapPage(position: Pair<Float, Float>) {
+    val (x, y) = position.first * webView.width to position.second * webView.height
+    // Both at once, otherwise it's a long press when the main thread is busy
+    val upTime = SystemClock.uptimeMillis()
+    val downTime = upTime - ViewConfiguration.getTapTimeout()
+    report.add("the tap is passed on, since filled: ${SystemClock.elapsedRealtime() - filledAt}")
+
+    dispatchTouch(downTime, downTime, MotionEvent.ACTION_DOWN, x, y)
+    dispatchTouch(downTime, upTime, MotionEvent.ACTION_UP, x, y)
+  }
+
+  private fun dispatchTouch(downTime: Long, eventTime: Long, action: Int, x: Float, y: Float) {
+    val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
+    event.source = InputDevice.SOURCE_TOUCHSCREEN
+    webView.dispatchTouchEvent(event)
+    event.recycle()
+  }
+
+  /**
+   * The page is shown when the site wants something else (like a captcha) from the user. It's only sent again when the
+   * site has rejected it because its own page was not ready.
+   *
+   * @return true while there is nothing to do for the user
+   * */
+  private suspend fun sendWithTapOfUser(): Boolean {
+    val now = SystemClock.elapsedRealtime()
+
+    when (ownSend) {
+      OwnSend.Waiting -> {
+        // The scripts of the site load other scripts, the post is rejected when one of them is not there yet
+        val isLoading = now - lastSiteRequestTime < SITE_REQUESTS_WAIT_TIME_MS && now - filledAt < MAX_SITE_REQUESTS_WAIT_TIME_MS
+        if (filesState == FilesState.Waiting || isLoading || now < sendNotBefore) {
+          return true
+        }
+
+        val button = findSendButton()
+        val canBeSent = filesState == FilesState.Added && !button.isCaptchaShown && !button.isPopupShown
+        if (canBeSent && button.position != null) {
+          ownSend = OwnSend.Tapped
+          tappedAt = now
+          window.showMessage(getString(R.string.flow_captcha_sending))
+          tapPage(button.position)
+          return true
+        }
+        if (canBeSent && now - filledAt < SEND_BUTTON_WAIT_TIME_MS) {
+          return true
+        }
+      }
+      OwnSend.Tapped -> {
+        val isSent = formSubmitted || lastBackgroundPostTime >= tappedAt
+        val maxTime = if (isSent) SEND_TIMEOUT_MS else PAGE_SEND_WAIT_TIME_MS
+        // The site may also show something unimportant before it answers
+        if (!findSendButton().isPopupShown) {
+          popupShownAt = 0L
+        } else if (popupShownAt == 0L) {
+          popupShownAt = now
+        }
+        val isPopupWaiting = popupShownAt != 0L && now - popupShownAt > POPUP_WAIT_TIME_MS
+        if (now - tappedAt < maxTime && !isPopupWaiting) {
+          return true
+        }
+      }
+      OwnSend.Done -> return false
+    }
+
+    report.add("the user has to send it, own: $ownSend, files: $filesState")
+    ownSend = OwnSend.Done
+    if (filesState != FilesState.Failed) {
+      window.showMessage(getString(R.string.flow_captcha_post_on_site))
+    }
     return false
   }
 
@@ -261,11 +368,12 @@ internal class SitePostPageLoader(
       return
     }
 
-    // Nothing on the page is clicked by the app, not even the button that shows the captcha
     val now = SystemClock.elapsedRealtime()
     if (formFilled) {
+      if (reloadRejectedPage() || sendWithTapOfUser()) {
+        return
+      }
       updateContentHeight()
-      reloadRejectedPage()
     } else if (pageFinished && now - finishedAt > NO_FORM_WAIT_TIME_MS) {
       // Something else (like the check of CloudFlare) that the user has to see
       window.setPageHeight(null)
@@ -308,19 +416,42 @@ internal class SitePostPageLoader(
   }
 
   /**
-   * The site never accepts such a page anymore. It's only loaded again, the user has to send the post.
+   * The post was not accepted because the site doesn't like its own page
    * */
-  private suspend fun reloadRejectedPage() {
-    if (rejectedPagesCount >= MAX_REJECTED_PAGES || !evaluate(SitePostPage.IS_PAGE_REJECTED_SCRIPT)) {
-      return
+  private suspend fun reloadRejectedPage(): Boolean {
+    val rejection = evaluateForString(SitePostPage.REJECTION_SCRIPT)?.trim('"')
+    if (rejectedPagesCount >= MAX_REJECTED_PAGES || rejection.isNullOrEmpty()) {
+      return false
+    }
+
+    if (rejection == SitePostPage.REJECTION_NOT_READY && ownSend == OwnSend.Tapped && !wasSentAgainOnPage) {
+      report.add("the page was not ready, page: ${evaluateForString(SitePostPage.REPORT_SCRIPT)}")
+      wasSentAgainOnPage = true
+      sendAgainAfter(SEND_AGAIN_ON_PAGE_AFTER_MS)
+      evaluateForString(SitePostPage.CLOSE_REJECTION_SCRIPT)
+      return true
     }
 
     rejectedPagesCount++
+    val sendAgain = ownSend == OwnSend.Tapped && rejectedPagesCount == 1
+    ownSend = OwnSend.Done
     val time = SystemClock.elapsedRealtime() - filledAt
     report.add("the site has rejected the page, count: $rejectedPagesCount, time: $time, " +
       "files: ${page.files.size}, filesState: $filesState, page: ${evaluateForString(SitePostPage.REPORT_SCRIPT)}")
-    window.showMessage(getString(R.string.flow_captcha_page_rejected))
+    if (sendAgain) {
+      sendAgainAfter(SEND_AGAIN_AFTER_MS)
+    } else {
+      window.showMessage(getString(R.string.flow_captcha_page_rejected))
+    }
     webView.loadUrl(page.url.toString())
+    return true
+  }
+
+  private fun sendAgainAfter(timeMs: Long) {
+    ownSend = OwnSend.Waiting
+    popupShownAt = 0L
+    sendNotBefore = SystemClock.elapsedRealtime() + timeMs
+    window.showMessage(getString(R.string.flow_captcha_page_not_ready))
   }
 
   @SuppressLint("SetJavaScriptEnabled")
@@ -528,6 +659,12 @@ internal class SitePostPageLoader(
         return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(ByteArray(0)))
       }
 
+      val host = request.url.host.orEmpty()
+      val isImage = request.requestHeaders["Accept"]?.startsWith("image/") == true
+      if (!isImage && (host == page.url.host || host.endsWith(".${page.url.host}"))) {
+        lastSiteRequestTime = SystemClock.elapsedRealtime()
+      }
+
       if (request.method.equals("POST", ignoreCase = true)
         && request.url.toString().toHttpUrlOrNull()?.let { url -> page.isPostRequest(url) } == true
       ) {
@@ -563,6 +700,10 @@ internal class SitePostPageLoader(
       pageFinished = false
       formFilled = false
       filledAt = 0L
+      if (ownSend == OwnSend.Tapped) {
+        // It may have been sent
+        ownSend = OwnSend.Done
+      }
       window.onPageLoading()
 
       if (url != ABOUT_BLANK && shouldBlock(url)) {
@@ -701,7 +842,8 @@ internal class SitePostPageLoader(
 
     override fun onConsoleMessage(message: ConsoleMessage): Boolean {
       if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-        report.add("script error: ${SitePageReport.cleanMessage(message.message())}")
+        val source = "${SitePageReport.shortUrl(message.sourceId().orEmpty())}:${message.lineNumber()}"
+        report.add("script error: ${SitePageReport.cleanMessage(message.message())} in $source")
       }
       return true
     }
@@ -737,6 +879,8 @@ internal class SitePostPageLoader(
   }
 
   private enum class FilesState { Waiting, Added, Failed }
+
+  private enum class OwnSend { Waiting, Tapped, Done }
 
   /**
    * Shows either the page or (4chan only) the captcha of the app
@@ -786,6 +930,11 @@ internal class SitePostPageLoader(
     private const val FILES_DIR_PREFIX = "post_"
     private const val THREAD_IMAGES_HOST = "i.4cdn.org"
     private const val ABOUT_BLANK = "about:blank"
+    private const val SITE_REQUESTS_WAIT_TIME_MS = 1_500L
+    private const val MAX_SITE_REQUESTS_WAIT_TIME_MS = 10_000L
+    private const val POPUP_WAIT_TIME_MS = 3_000L
+    private const val SEND_AGAIN_ON_PAGE_AFTER_MS = 5_000L
+    private const val SEND_AGAIN_AFTER_MS = 10_000L
     private const val NO_FORM_WAIT_TIME_MS = 1_000L
 
     private val openedPagesCount = AtomicInteger(0)

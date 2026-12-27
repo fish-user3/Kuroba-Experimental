@@ -525,7 +525,8 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_checking">Checking whether the captcha is required…</string>
     <string name="flow_captcha_solve">Solve the captcha to be able to post</string>
     <string name="flow_captcha_verifying">Verifying, this may take a while…</string>
-    <string name="flow_captcha_own_button">Tap the Post button of the site to send it. If there is a captcha, solve it first.</string>
+    <string name="flow_captcha_own_button">Your post is sent as soon as the page of the site is ready. If the site asks for something, do that first.</string>
+    <string name="flow_captcha_fill_poll">Fill in the poll on the page of the site, then tap Send.</string>
     <string name="flow_captcha_post_on_site">Solve the captcha if there is one, then tap Send.</string>
     <string name="flow_captcha_post_on_site_with_files">Your %1$d file(s) are added automatically. Solve the captcha if there is one, then tap Send.</string>
     <string name="flow_captcha_attach_files_manually">Your files could not be added automatically. Tap the file button to add them, then solve the captcha if there is one and send it.</string>
@@ -537,7 +538,8 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_text_copied">Your text was copied, paste it in the browser. Files have to be added there too.</string>
     <string name="flow_captcha_whole_page">Whole page</string>
     <string name="flow_captcha_page_loading">Loading the page of the site…</string>
-    <string name="flow_captcha_page_rejected">The site didn\'t accept its own check of the page, so it was loaded again. Your post is still there, tap Post again once the button is back.</string>
+    <string name="flow_captcha_page_rejected">The site didn\'t accept its own check of the page, so it was loaded again. Your post is still there, tap Send again once the page is back.</string>
+    <string name="flow_captcha_page_not_ready">The page of the site was not ready yet. Your post is sent again in a few seconds.</string>
     <string name="flow_captcha_copy_report">Copy report</string>
     <string name="flow_captcha_report_copied">Report copied, you can paste it now. It doesn\'t contain your post or cookies.</string>
     <string name="flow_captcha_sending">Sending…</string>

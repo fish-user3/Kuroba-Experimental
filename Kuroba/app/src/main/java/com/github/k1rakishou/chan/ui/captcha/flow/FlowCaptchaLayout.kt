@@ -301,6 +301,7 @@ class FlowCaptchaLayout(
     private val frame: SitePageFrame
   ) : SitePostPageLoader.Window {
     val pageMessage = when {
+      page.isPollNeeded -> getString(R.string.flow_captcha_fill_poll)
       !page.captchaInApp -> getString(R.string.flow_captcha_own_button)
       page.files.isEmpty() -> getString(R.string.flow_captcha_post_on_site)
       else -> getString(R.string.flow_captcha_post_on_site_with_files, page.files.size)
@@ -320,10 +321,7 @@ class FlowCaptchaLayout(
       }
 
       addPageButton(R.string.flow_captcha_whole_page) { loader.toggleWholePage() }
-      // Other sites don't accept the post when anything but their own button is used
-      if (page.captchaInApp) {
-        addPageButton(R.string.send) { loader.sendFromPage() }
-      }
+      addPageButton(R.string.send) { loader.sendFromPage() }
       addPageButton(R.string.flow_captcha_copy_report) {
         scope.launch {
           AndroidUtils.setClipboardContent("Report", loader.createReport())

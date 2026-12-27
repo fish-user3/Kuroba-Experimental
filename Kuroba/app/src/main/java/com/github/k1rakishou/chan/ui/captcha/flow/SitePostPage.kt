@@ -60,9 +60,20 @@ class SitePostPage(
   }
 
   /**
+   * There is something that can only be filled in on the page
+   * */
+  val isPollNeeded: Boolean
+    get() = POLL_ACTION in formActions
+
+  /**
    * @param isSupported false if only the page can show it
    * */
   class PageCaptcha(val json: String, val isSupported: Boolean, val names: Set<String> = emptySet())
+
+  /**
+   * @param position parts of the width and the height of the visible page, null while the button can't be used
+   * */
+  class SendButton(val position: Pair<Float, Float>?, val isPopupShown: Boolean, val isCaptchaShown: Boolean)
 
   class PostFile(val name: String, val file: File)
 
@@ -186,6 +197,7 @@ class SitePostPage(
       return text("error").takeIf { it.isNotBlank() }?.let { error -> Answer.Error(error) } ?: Answer.Unknown
     }
 
+    const val POLL_ACTION = "upload-poll"
     private const val MAX_ERROR_LENGTH = 300
     private val INVISIBLE_CHARACTERS_REGEX = Regex("[\\s\\p{C}]+")
     private const val MAX_FILE_NAME_BYTES = 200
@@ -202,7 +214,18 @@ class SitePostPage(
       "Date.now() - performance.timing.domContentLoadedEventEnd > 10000)"
 
     // The page has to be loaded again after that
-    const val IS_PAGE_REJECTED_SCRIPT = "window.__kurobaRejected === true"
+    const val REJECTION_SCRIPT = "String(window.__kurobaRejected || '')"
+
+    // The script of the site that checks the page was not loaded yet, everything else is still fine
+    const val REJECTION_NOT_READY = "missing"
+
+    const val CLOSE_REJECTION_SCRIPT = """
+(function() {
+  var button = document.querySelector('#alert_handler .alert_button');
+  if (button) { button.click(); }
+  window.__kurobaRejected = '';
+})();
+"""
 
     // Set by the script below once the site says that the post was accepted (the page is not reloaded in that case)
     const val POSTED_NO_SCRIPT = "(/^\\d{1,19}$/.exec(String(window.__kurobaPostedNo || '')) || [''])[0]"
@@ -350,7 +373,8 @@ class SitePostPage(
   new MutationObserver(function(mutations) {
     // Some other message may replace it right after that
     var message = document.querySelector('#alert_message');
-    if (message && /integrity/i.test(message.textContent.slice(0, 1000))) { window.__kurobaRejected = true; }
+    var error = message ? message.textContent.slice(0, 1000) : '';
+    if (/integrity/i.test(error)) { window.__kurobaRejected = /missing/i.test(error) ? 'missing' : 'failed'; }
     mutations.forEach(function(mutation) {
       Array.prototype.forEach.call(mutation.addedNodes, function(added) {
         if (added.nodeType !== 1 || !(added.matches(captcha) || added.querySelector(captcha))) { return; }
@@ -384,6 +408,55 @@ class SitePostPage(
   return '$SEND_BUTTON_CLICKED';
 })();
 """
+
+    /**
+     * Where the send button is. Only finds it, the tap of the user on the button of the app is passed on by WebView.
+     * */
+    const val FIND_SEND_BUTTON_SCRIPT = """
+(function() {
+  function isShown(element) { return element.getClientRects().length > 0; }
+  var send = document.querySelector('.kuroba-form input[type="submit"], .kuroba-form button[type="submit"]');
+  if (!send || !isShown(send)) { return { state: 'missing' }; }
+  var popup = document.querySelector('#alert_handler');
+  if (popup && isShown(popup)) { return { state: 'popup' }; }
+  var captchas = document.querySelectorAll('.kuroba-form input[name*="captcha" i]:not([type="hidden"]), ' +
+    '.kuroba-form [id*="captcha" i], .kuroba-form [class*="turnstile" i]');
+  var isCaptchaShown = Array.prototype.some.call(captchas, isShown);
+  if (send.disabled) { return { state: 'disabled', captcha: isCaptchaShown }; }
+  send.scrollIntoView({ block: 'nearest' });
+  var rect = send.getBoundingClientRect();
+  var x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+  if (document.elementFromPoint(x, y) !== send) { return { state: 'covered', captcha: isCaptchaShown }; }
+  var view = window.visualViewport;
+  return {
+    state: 'ready',
+    captcha: isCaptchaShown,
+    x: (x - view.offsetLeft) / view.width,
+    y: (y - view.offsetTop) / view.height
+  };
+})();
+"""
+
+    /**
+     * @param json is made by the page, so there can be anything in it
+     * */
+    fun parseSendButton(json: String?): SendButton {
+      val button = try {
+        json?.let { JsonParser.parseString(it) }?.takeIf { element -> element.isJsonObject }?.asJsonObject
+      } catch (ignored: RuntimeException) {
+        null
+      }
+
+      fun value(name: String) = button?.get(name)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+      val x = value("x").toFloatOrNull()?.takeIf { it > 0f && it < 1f }
+      val y = value("y").toFloatOrNull()?.takeIf { it > 0f && it < 1f }
+
+      return SendButton(
+        position = if (value("state") == "ready" && x != null && y != null) x to y else null,
+        isPopupShown = value("state") == "popup",
+        isCaptchaShown = value("captcha") == "true"
+      )
+    }
 
     const val CAPTCHA_REQUESTED = "requested"
 
@@ -431,6 +504,18 @@ class SitePostPage(
     message: text('#t-msg'),
     error: text('#postFormError'),
     popup: text('#alert_message'),
+    poll: Array.prototype.map.call(document.querySelectorAll(
+      '#upload_poll input, #upload_poll select, #upload_poll textarea, #upload_poll button, #upload_poll a'
+    ), function(field) {
+      var parts = [field.tagName, field.type, field.name, field.id, field.placeholder, field.dataset.action];
+      return parts.join('|').slice(0, 100);
+    }).slice(0, 20),
+    resources: performance.getEntriesByType('resource').filter(function(entry) {
+      return !/^(img|image|css|video)$/.test(entry.initiatorType);
+    }).slice(-30).map(function(entry) {
+      var name = entry.name.split(/[?#]/)[0].replace(/\d{4,}/g, 'N').slice(-60);
+      return Math.round(entry.startTime) + '-' + Math.round(entry.responseEnd) + ' ' + name;
+    }),
     button: button ? (button.disabled ? 'disabled ' : 'enabled ') + String(button.textContent).slice(0, 40) : null,
     frames: Array.prototype.map.call(document.querySelectorAll('iframe'), function(frame) {
       return String(frame.src).split('?')[0].slice(0, 80) + ' ' + frame.offsetWidth + 'x' + frame.offsetHeight;

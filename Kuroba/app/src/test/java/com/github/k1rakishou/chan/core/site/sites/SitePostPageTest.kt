@@ -144,6 +144,20 @@ class SitePostPageTest {
   }
 
   @Test
+  fun `position of the send button`() {
+    val button = SitePostPage.parseSendButton("""{"state":"ready","captcha":false,"x":0.25,"y":0.5}""")
+    assertEquals(0.25f to 0.5f, button.position)
+    assertFalse(button.isCaptchaShown)
+
+    assertTrue(SitePostPage.parseSendButton("""{"state":"disabled","captcha":true}""").isCaptchaShown)
+    assertTrue(SitePostPage.parseSendButton("""{"state":"popup"}""").isPopupShown)
+    listOf(
+      null, "null", "1", "{", """{"state":"disabled","x":0.5,"y":0.5}""", """{"state":"ready","x":2,"y":0.5}""",
+      """{"state":"ready","x":"NaN","y":0.5}""", """{"state":"ready","x":{},"y":[]}"""
+    ).forEach { json -> assertEquals(json, null, SitePostPage.parseSendButton(json).position) }
+  }
+
+  @Test
   fun `messages of the site are cleaned`() {
     assertEquals("a b", SitePostPage.cleanError("\u202e a\u200b\nb "))
     assertEquals(300, SitePostPage.cleanError("a".repeat(5000)).length)

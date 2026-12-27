@@ -18,7 +18,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
- * [VichanActions] for sites that only accept posts when the user has pressed the button of their page. The page is
+ * [VichanActions] for sites that only accept posts when the button of their page is tapped. The page is
  * opened in the captcha window, so the post is already there when [post] is called.
  * */
 class VichanPageActions(

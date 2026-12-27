@@ -202,7 +202,10 @@ class VichanSiteReport(
 
     private val POST_FORM_SCRIPT_REGEX = Regex("/(load-captcha|postform|post_thread|file-selector)\\.js$")
     private val BUNDLE_REGEX = Regex("/js/dist/[A-Za-z0-9_-]+\\.js$")
-    private val SNIPPET_REGEX = Regex("(?i)mccaptcha|captcha_guid|turnstile|upload[-_](voice|poll|oekaki|tegaki|embed)|MediaRecorder")
+    private val SNIPPET_REGEX = Regex(
+      "(?i)integrity module|integrity[-_]?payload|mccaptcha|captcha_guid|turnstile|" +
+        "upload[-_](voice|poll|oekaki|tegaki|embed)|MediaRecorder"
+    )
 
     private val BOARD_LINK_REGEX = Regex("/([A-Za-z0-9_]+)/(index\\.html|catalog(\\.html)?)?")
     private val IPV4_REGEX = Regex("""\b\d{1,3}(\.\d{1,3}){3}\b""")

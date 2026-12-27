@@ -1,5 +1,6 @@
 package com.github.k1rakishou.chan.core.site.common.vichan
 
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -20,7 +21,7 @@ data class VichanPostDraft(
   val formActions: List<String>
     get() = listOfNotNull(
       "upload-embed".takeIf { embedUrl.isNotEmpty() },
-      "upload-poll".takeIf { withPoll }
+      SitePostPage.POLL_ACTION.takeIf { withPoll }
     )
 
   companion object {
