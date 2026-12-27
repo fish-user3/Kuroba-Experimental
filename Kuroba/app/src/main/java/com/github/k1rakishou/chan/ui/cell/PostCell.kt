@@ -929,6 +929,7 @@ class PostCell @JvmOverloads constructor(
     }
 
     icons.set(PostIcons.HTTP_ICONS, postIcons.isNotEmpty())
+    icons.tapToShowNames(postCellData.areFlagNamesHidden && !postCellData.isSelectionMode)
 
     if (postIcons.isNotEmpty()) {
       icons.setHttpIcons(imageLoaderDeprecatedLazy, postIcons, theme, postCellData.iconSizePx)

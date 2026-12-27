@@ -10,6 +10,7 @@ import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.text.buildSpannedString
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.concurrency.RecalculatableLazy
+import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakSt
 import com.github.k1rakishou.chan.ui.adapter.PostsFilter
 import com.github.k1rakishou.chan.ui.cell.helpers.PostNumberClickableSpan
 import com.github.k1rakishou.chan.ui.cell.helpers.PosterIdClickableSpan
@@ -123,6 +124,10 @@ data class PostCellData(
     get() = post.timestamp
   val postIcons: List<ChanPostHttpIcon>
     get() = post.postIcons
+
+  // The site only shows them when the flag is tapped too
+  val areFlagNamesHidden: Boolean
+    get() = postDescriptor.siteDescriptor().siteName == SoyjakSt.SITE_NAME
   val isDeleted: Boolean
     get() = post.isDeleted
   val isSticky: Boolean

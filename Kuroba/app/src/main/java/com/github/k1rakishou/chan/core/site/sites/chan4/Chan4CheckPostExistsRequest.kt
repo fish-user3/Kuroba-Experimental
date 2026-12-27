@@ -2,10 +2,8 @@ package com.github.k1rakishou.chan.core.site.sites.chan4
 
 import android.os.SystemClock
 import com.github.k1rakishou.chan.core.base.okhttp.ProxiedOkHttpClient
-import com.github.k1rakishou.chan.core.manager.ChanThreadManager
 import com.github.k1rakishou.chan.core.manager.ReplyManager
 import com.github.k1rakishou.chan.core.site.SiteEndpoints
-import com.github.k1rakishou.chan.core.site.loader.ThreadLoadResult
 import com.github.k1rakishou.chan.core.site.loader.UnknownClientException
 import com.github.k1rakishou.common.ModularResult
 import com.github.k1rakishou.common.StringUtils
@@ -14,19 +12,17 @@ import com.github.k1rakishou.common.useHtmlReader
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.descriptor.ChanDescriptor
 import com.github.k1rakishou.model.data.descriptor.PostDescriptor
-import com.github.k1rakishou.model.data.options.ChanCacheOptions
-import com.github.k1rakishou.model.data.options.ChanCacheUpdateOptions
-import com.github.k1rakishou.model.data.options.ChanLoadOptions
-import com.github.k1rakishou.model.data.options.ChanReadOptions
 import kotlinx.coroutines.delay
 import okhttp3.Request
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
+import java.net.HttpURLConnection
 
 class Chan4CheckPostExistsRequest(
   private val chan4: Chan4,
   private val chanDescriptor: ChanDescriptor,
   private val replyPostDescriptor: PostDescriptor,
   private val proxiedOkHttpClient: ProxiedOkHttpClient,
-  private val chanThreadManager: ChanThreadManager,
   private val replyManager: ReplyManager
 ) {
 
@@ -38,9 +34,17 @@ class Chan4CheckPostExistsRequest(
         return SystemClock.elapsedRealtime() - startTime
       }
 
-      for (attempt in 0 until MAX_ATTEMPTS) {
+      for (attempt in ATTEMPT_DELAYS_MS.indices) {
         // Wait some time on each attempt before making the requests
-        delay(TIMEOUT_PER_ATTEMPT_MS)
+        delay(ATTEMPT_DELAYS_MS[attempt])
+
+        if (checkOurPostExists(attempt)) {
+          Logger.debug(TAG) {
+            "Found post with id ${replyPostDescriptor} on ${attempt + 1} attempt, took ${deltaTime()}ms"
+          }
+
+          return@Try true
+        }
 
         if (checkStrangerPostExists(attempt)) {
           // The current catalog's greatest postId is equal to or above the postId that the server has returned.
@@ -53,31 +57,9 @@ class Chan4CheckPostExistsRequest(
           return@Try false
         }
 
-        if (!checkOurPostExists(attempt)) {
-          Logger.debug(TAG) {
-            "Failed to find post ${replyPostDescriptor}. " +
-              "attempt: ${attempt + 1}, took ${deltaTime()}ms"
-          }
-
-          continue
-        }
-
-        if (!refreshThreadAndCheckPostExists()) {
-          Logger.debug(TAG) {
-            "Post not found in cache after refreshing ${replyPostDescriptor}. " +
-              "attempt: ${attempt + 1}, took ${deltaTime()}ms"
-          }
-
-          continue
-        }
-
-        // The post was found on the server
         Logger.debug(TAG) {
-          "Found post with id ${replyPostDescriptor} in the cache on ${attempt + 1} attempt, " +
-            "took ${deltaTime()}ms"
+          "Failed to find post ${replyPostDescriptor}. attempt: ${attempt + 1}, took ${deltaTime()}ms"
         }
-
-        return@Try true
       }
 
       Logger.debug(TAG) { "Failed to find post with id ${replyPostDescriptor} on the server, total time: ${deltaTime()}ms" }
@@ -181,6 +163,11 @@ class Chan4CheckPostExistsRequest(
     val request = Request.Builder().url(url).get().build()
 
     val response = proxiedOkHttpClient.okHttpClient().suspendCall(request)
+    if (response.code == HttpURLConnection.HTTP_NOT_FOUND) {
+      // It takes a moment until a new thread is there
+      response.close()
+      return false
+    }
     if (!response.isSuccessful) {
       throw UnknownClientException(
         "Failed to fetch thread html for descriptor ${replyPostDescriptor.threadDescriptor()}, " +
@@ -211,81 +198,39 @@ class Chan4CheckPostExistsRequest(
         }
 
         Logger.d(TAG, "checkPostExists() found post with the id that we expect: '${postId}'")
-        return true
+        return isOurComment(postElement)
       }
     }
 
     return false
   }
 
-  private suspend fun refreshThreadAndCheckPostExists(): Boolean {
+  /**
+   * The number of a post that was discarded is given to the next post in the thread
+   * */
+  private fun isOurComment(postElement: Element): Boolean {
     val reply = replyManager.getReplyOrNull(chanDescriptor)
     if (reply == null) {
-      Logger.error(TAG) { "refreshThreadAndCheckPostExists() replyManager.getReplyOrNull($chanDescriptor) -> null" }
+      Logger.error(TAG) { "isOurComment() replyManager.getReplyOrNull($chanDescriptor) -> null" }
       return false
     }
 
-    val threadLoadResult = chanThreadManager.loadThreadOrCatalog(
-      page = null,
-      compositeCatalogDescriptor = null,
-      chanDescriptor = chanDescriptor,
-      chanCacheUpdateOptions = ChanCacheUpdateOptions.UpdateCache,
-      chanLoadOptions = ChanLoadOptions.retainAll(),
-      chanCacheOptions = ChanCacheOptions.onlyCacheInMemory(),
-      chanReadOptions = ChanReadOptions.default(),
-    )
+    val commentElement = postElement.selectFirst("blockquote.postMessage")?.clone()
+    commentElement?.select("br")?.forEach { lineBreak -> lineBreak.after(TextNode("\n")) }
+    val similarity = StringUtils.calculateSimilarity(reply.comment, commentElement?.wholeText().orEmpty())
+    Logger.debug(TAG) { "isOurComment() similarity: ${similarity}" }
 
-    when (threadLoadResult) {
-      is ThreadLoadResult.Error -> {
-        Logger.error(TAG) { "refreshThreadAndCheckPostExists() error: ${threadLoadResult.exception}" }
-        return false
-      }
-      is ThreadLoadResult.RecoveredFromError -> {
-        Logger.error(TAG) { "refreshThreadAndCheckPostExists() recovered from error: ${threadLoadResult.exception}" }
-        return false
-      }
-      is ThreadLoadResult.Loaded -> {
-        Logger.error(TAG) { "refreshThreadAndCheckPostExists() fetched latest posts for '${chanDescriptor}'" }
-      }
-    }
-
-    val chanPost = when (chanDescriptor) {
-      is ChanDescriptor.ICatalogDescriptor -> {
-        chanThreadManager.getChanThread(replyPostDescriptor.threadDescriptor())
-          ?.let { chanThread -> chanThread.getPost(replyPostDescriptor) }
-      }
-      is ChanDescriptor.ThreadDescriptor -> {
-        chanThreadManager.getPost(replyPostDescriptor)
-      }
-    }
-
-    if (chanPost == null) {
-      Logger.error(TAG) { "refreshThreadAndCheckPostExists() post ${replyPostDescriptor} not found in the cache" }
-      return false
-    }
-
-    val postCommentFromReply = reply.comment
-    val postCommentFromServer = chanPost.postComment.comment().toString()
-    val similarity = StringUtils.calculateSimilarity(postCommentFromReply, postCommentFromServer)
-
-    Logger.debug(TAG) {
-      "refreshThreadAndCheckPostExists() " +
-        "postCommentFromServer: '${postCommentFromServer}', " +
-        "postCommentFromReply: '${postCommentFromReply}', " +
-        "similarity: ${similarity}"
-    }
-
-    // This thing doesn't account for the fact that the all the links/quotes/etc will be formatted differently in
-    // postCommentFromServer that's why the similarity threshold is this low.
+    // This thing doesn't account for the fact that all the links/quotes/etc will be formatted differently on the server,
+    // that's why the similarity threshold is this low.
     return similarity >= 0.35f
   }
 
   companion object {
     private const val TAG = "Chan4CheckPostExistsRequest"
 
-    // 10 * 5000ms = 50seconds
-    private const val MAX_ATTEMPTS = 10
-    private const val TIMEOUT_PER_ATTEMPT_MS = 5000L
+    // The post is usually there right away. It's 50 seconds in total.
+    private val ATTEMPT_DELAYS_MS = longArrayOf(300, 1_000, 1_000, 1_700, 3_000, 5_000, 8_000, 10_000, 10_000, 10_000)
+    private val MAX_ATTEMPTS = ATTEMPT_DELAYS_MS.size
 
     private val POST_ID_REGEX = "(\\d+)".toRegex()
   }

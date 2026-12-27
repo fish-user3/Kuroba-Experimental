@@ -260,7 +260,6 @@ class Chan4Actions(
       chanDescriptor = chanDescriptor,
       replyPostDescriptor = replyPostDescriptor,
       proxiedOkHttpClient = chan4.proxiedOkHttpClient,
-      chanThreadManager = chan4.chanThreadManager,
       replyManager = chan4.replyManager
     ).execute()
   }

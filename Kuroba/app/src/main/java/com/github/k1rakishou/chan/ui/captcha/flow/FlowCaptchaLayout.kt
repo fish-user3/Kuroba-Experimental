@@ -63,7 +63,7 @@ class FlowCaptchaLayout(
   lateinit var appConstants: AppConstants
 
   private val scope = KurobaCoroutineScope()
-  private val container = LinearLayout(context)
+  private val container = CaptchaColumn(context)
   private val statusView = ColorizableTextView(context)
 
   private lateinit var callback: AuthenticationLayoutCallback
@@ -88,7 +88,6 @@ class FlowCaptchaLayout(
     statusView.gravity = Gravity.CENTER
     statusView.setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
 
-    container.orientation = LinearLayout.VERTICAL
     container.addView(statusView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     addView(container, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
   }
@@ -217,10 +216,8 @@ class FlowCaptchaLayout(
 
     captchaViews += formView
     statusView.visibility = GONE
-    container.addView(
-      formView,
-      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-    )
+    container.flexibleView = formView
+    container.addView(formView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
     // The site also replaces it when it gets old
     val refreshJob = scope.launch {
@@ -250,10 +247,8 @@ class FlowCaptchaLayout(
     val frame = SitePageFrame(context)
     captchaViews += frame
     // Only the frame gets smaller when there is not enough space (because of the keyboard), never the buttons
-    container.addView(
-      frame,
-      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-    )
+    container.flexibleView = frame
+    container.addView(frame, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
     val webView = createWebView(CompletableDeferred(), SITE_PAGE_HEIGHT_DP, frame)
     val pageHeight = webView.layoutParams.height
@@ -352,7 +347,6 @@ class FlowCaptchaLayout(
           loadingView.visibility = VISIBLE
         }
       },
-      onWaiting = { seconds -> loadingView.text = getString(R.string.flow_captcha_page_waiting, seconds) },
       onContentHeight = { heightDp ->
         loadingView.visibility = GONE
         val height = heightDp
@@ -392,6 +386,16 @@ class FlowCaptchaLayout(
       captchaViews += browserButton
       container.addView(browserButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
+    val reportButton = ColorizableButton(context)
+    reportButton.text = getString(R.string.flow_captcha_copy_report)
+    reportButton.setOnClickListener {
+      scope.launch {
+        AndroidUtils.setClipboardContent("Report", currentLoader.createReport())
+        showStatus(getString(R.string.flow_captcha_report_copied))
+      }
+    }
+    pageButtons.addView(reportButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+
     listOf(pageButtons, openPageButton).forEach { view ->
       captchaViews += view
       container.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -495,6 +499,7 @@ class FlowCaptchaLayout(
     }
 
     captchaViews.clear()
+    container.flexibleView = null
   }
 
   override fun showStatus(text: String) {

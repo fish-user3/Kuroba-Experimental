@@ -541,12 +541,14 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_new">New captcha</string>
     <string name="flow_captcha_page_loading">Loading the page of the site…</string>
     <string name="flow_captcha_page_rejected">The site didn\'t accept its own check of the page, so it was loaded again. Your post is still there, tap Post again once the button is back.</string>
-    <string name="flow_captcha_page_waiting">The site needs a moment before it accepts posts: %1$d s</string>
+    <string name="flow_captcha_copy_report">Copy report</string>
+    <string name="flow_captcha_report_copied">Report copied, you can paste it now. It doesn\'t contain your post or cookies.</string>
     <string name="flow_captcha_loading">Loading the captcha…</string>
     <string name="flow_captcha_adding_files">Adding your files…</string>
     <string name="flow_captcha_sending">Sending…</string>
     <string name="flow_captcha_open_page">Use the page of the site</string>
     <string name="flow_captcha_page_check">The site wants to check something first. The captcha is shown right after that.</string>
+    <string name="flow_captcha_cloudflare_check">CloudFlare wants to check your browser. If there is a box below, tap it. The captcha is shown right after that.</string>
     <string name="flow_captcha_page_needed">This has to be done on the page of the site</string>
     <string name="flow_captcha_no_answer">The site didn\'t answer. Check whether the post was sent before trying again.</string>
     <string name="flow_captcha_post_rejected">The site didn\'t accept the post</string>
@@ -783,6 +785,9 @@ Usually that means that you forgot to remove a space from the beginning or the e
 
     <!-- Appearance post links group -->
     <string name="setting_group_post_links">Post links</string>
+    <string name="link_embed_open_outside">Open outside of the app</string>
+    <string name="setting_link_embeds">Show previews of YouTube and catbox links</string>
+    <string name="setting_link_embeds_description">Shows them below the links in threads and plays YouTube videos inside of the app</string>
     <string name="setting_youtube_title_and_durations">Parse Youtube titles and durations</string>
     <string name="setting_youtube_title_and_durations_description">Replaces Youtube links with their titles and appends video duration</string>
     <string name="setting_soundcloud_title_and_durations">Parse SoundCloud titles and durations</string>

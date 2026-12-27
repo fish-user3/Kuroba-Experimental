@@ -6,6 +6,7 @@ import com.github.k1rakishou.chan.core.site.http.addOriginHeader
 import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakStApi
 import com.github.k1rakishou.chan.features.view.media.element.UnsupportedMediaView
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
+import com.github.k1rakishou.chan.ui.captcha.flow.SitePageReport
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm.PostRequest
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm.SendResult
@@ -306,5 +307,21 @@ class SitePostPageTest {
     assertFalse(parse("""{"challenge":"a","extTask":{"mode":1}}""")!!.isSupported)
     assertFalse(parse("[]")!!.isSupported)
     assertFalse(parse("{")!!.isSupported)
+  }
+
+  @Test
+  fun `reports contain no parameters of urls`() {
+    assertEquals("sys.4chan.org/captcha", SitePageReport.shortUrl("https://sys.4chan.org/captcha?ticket=secret&board=g"))
+    assertEquals("boards.4chan.org/g/thread/N", SitePageReport.shortUrl("https://boards.4chan.org/g/thread/123456#p1"))
+    assertEquals(
+      "Failed to load sys.4chan.org/captcha (blocked)",
+      SitePageReport.cleanMessage("Failed to load https://sys.4chan.org/captcha?ticket=secret (blocked)")
+    )
+
+    val report = SitePageReport(currentTime = { 0L }, log = {})
+    repeat(500) { index -> report.add("event $index") }
+    val text = report.create("1", "{}")
+    assertTrue(text.contains("event 0\n") && text.contains("event 499\n"))
+    assertTrue(text.lines().size < 200)
   }
 }

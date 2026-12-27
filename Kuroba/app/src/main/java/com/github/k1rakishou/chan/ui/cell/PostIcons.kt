@@ -1,5 +1,6 @@
 package com.github.k1rakishou.chan.ui.cell
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -10,6 +11,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.image.ImageLoaderDeprecated
@@ -40,6 +42,11 @@ class PostIcons @JvmOverloads constructor(
   private var httpIconTextSize = 0
   private var rtl = false
   private var compactMode = false
+  private var tapToShowNames = false
+
+  // Names of these are shown because the user has tapped them
+  private val tappedIcons = mutableSetOf<HttpUrl>()
+  private val iconAreas = mutableMapOf<HttpUrl, ClosedFloatingPointRange<Float>>()
 
   val hasIcons: Boolean
     get() = icons != 0
@@ -80,10 +87,20 @@ class PostIcons @JvmOverloads constructor(
     invalidate()
   }
 
+  /**
+   * The names (of flags) are hidden until the user taps the icon
+   * */
+  fun tapToShowNames(enable: Boolean) {
+    this.tapToShowNames = enable
+    invalidate()
+  }
+
   fun clear() {
     previousIcons = 0
     icons = 0
     httpIcons.clear()
+    tappedIcons.clear()
+    iconAreas.clear()
   }
 
   fun edit() {
@@ -173,6 +190,34 @@ class PostIcons @JvmOverloads constructor(
     return icons and icon == icon
   }
 
+  private fun isNameShown(httpIcon: PostIconsHttpIcon): Boolean {
+    return if (tapToShowNames) httpIcon.url in tappedIcons else !compactMode
+  }
+
+  // Everything next to the icons still belongs to the post
+  @SuppressLint("ClickableViewAccessibility")
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    val tappedIcon = if (tapToShowNames && get(HTTP_ICONS)) {
+      iconAreas.entries.firstOrNull { (_, area) -> event.x in area }?.key
+    } else {
+      null
+    }
+
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> return tappedIcon != null
+      MotionEvent.ACTION_UP -> {
+        if (tappedIcon != null) {
+          if (!tappedIcons.remove(tappedIcon)) {
+            tappedIcons += tappedIcon
+          }
+          invalidate()
+        }
+      }
+    }
+
+    return true
+  }
+
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     val measureHeight = if (icons == 0) {
       0
@@ -197,11 +242,9 @@ class PostIcons @JvmOverloads constructor(
   private fun drawIcons(canvas: Canvas) {
     canvas.save()
 
-    if (rtl) {
-      canvas.translate(width - paddingLeft.toFloat() - getIconsTotalWidth(), paddingTop.toFloat())
-    } else {
-      canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
-    }
+    val start = if (rtl) width - paddingLeft.toFloat() - getIconsTotalWidth() else paddingLeft.toFloat()
+    canvas.translate(start, paddingTop.toFloat())
+    iconAreas.clear()
 
     var offset = 0
     if (get(STICKY)) {
@@ -230,9 +273,10 @@ class PostIcons @JvmOverloads constructor(
           continue
         }
 
+        val iconStart = start + offset
         offset += drawDrawable(canvas, httpIcon.drawable!!, offset)
 
-        if (!compactMode) {
+        if (isNameShown(httpIcon)) {
           textPaint.color = httpIconTextColor
           textPaint.textSize = httpIconTextSize.toFloat()
           textPaint.getTextBounds(httpIcon.name, 0, httpIcon.name.length, textRect)
@@ -241,6 +285,8 @@ class PostIcons @JvmOverloads constructor(
           canvas.drawText(httpIcon.name, offset.toFloat(), y, textPaint)
           offset += textRect.width() + spacing
         }
+
+        iconAreas[httpIcon.url] = (iconStart - spacing)..(start + offset + spacing)
       }
     }
 
@@ -277,7 +323,7 @@ class PostIcons @JvmOverloads constructor(
 
         totalWidth += getDrawableWidth(httpIcon.drawable!!)
 
-        if (!compactMode) {
+        if (isNameShown(httpIcon)) {
           textPaint.color = httpIconTextColor
           textPaint.textSize = httpIconTextSize.toFloat()
           textPaint.getTextBounds(httpIcon.name, 0, httpIcon.name.length, textRect)

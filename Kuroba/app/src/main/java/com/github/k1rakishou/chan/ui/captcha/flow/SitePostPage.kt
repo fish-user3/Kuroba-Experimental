@@ -66,7 +66,7 @@ class SitePostPage(
   /**
    * @param isSupported false if only the page can show it
    * */
-  class PageCaptcha(val json: String, val isSupported: Boolean)
+  class PageCaptcha(val json: String, val isSupported: Boolean, val names: Set<String> = emptySet())
 
   class PostFile(val name: String, val file: File)
 
@@ -233,6 +233,9 @@ class SitePostPage(
       html.kuroba-form-only .kuroba-form input[type="submit"], html.kuroba-form-only .kuroba-form input[type="file"],
       html.kuroba-form-only .kuroba-form button { min-height: 44px; }
       html.kuroba-form-only .kuroba-form .passNotice { display: none !important; }
+      html.kuroba-check .kuroba-form #t-root { width: 100% !important; height: auto !important; }
+      html.kuroba-check .kuroba-form #t-frame { height: 420px !important; }
+      html.kuroba-check .kuroba-form tr:not(:has(#t-root)) { display: none !important; }
       html.kuroba-form-only .kuroba-form textarea[name="body"], html.kuroba-form-only .kuroba-form textarea[name="com"] {
         width: 100% !important; height: 96px !important;
       }
@@ -400,6 +403,38 @@ class SitePostPage(
 })();
 """
 
+    /**
+     * 4chan shows the check of CloudFlare in a frame that is only 80px high, the button would be outside of it
+     * */
+    fun showCheckScript(isShown: Boolean): String {
+      return "document.documentElement.classList.toggle('kuroba-check', $isShown); " +
+        "if ($isShown) { window.scrollTo(0, 0); }"
+    }
+
+    // Nothing that the user has written, only what the page shows around the captcha
+    const val REPORT_SCRIPT = """
+(function() {
+  function text(selector) {
+    var element = document.querySelector(selector);
+    return element ? String(element.innerText || '').trim().slice(0, 300) : null;
+  }
+  var button = document.querySelector('#t-load');
+  return {
+    title: /moment|cloudflare|attention/i.test(document.title) ? document.title.slice(0, 80) : 'other',
+    ready: document.readyState,
+    form: !!document.querySelector('.kuroba-form'),
+    captcha: text('#t-root'),
+    message: text('#t-msg'),
+    error: text('#postFormError'),
+    popup: text('#alert_message'),
+    button: button ? (button.disabled ? 'disabled ' : 'enabled ') + String(button.textContent).slice(0, 40) : null,
+    frames: Array.prototype.map.call(document.querySelectorAll('iframe'), function(frame) {
+      return String(frame.src).split('?')[0].slice(0, 80) + ' ' + frame.offsetWidth + 'x' + frame.offsetHeight;
+    }).slice(0, 10)
+  };
+})();
+"""
+
     const val CAPTCHA_SCRIPT = "String(window.__kurobaCaptcha || '')"
 
     /**
@@ -423,7 +458,7 @@ class SitePostPage(
       }
       // hCaptcha and tasks that only the page can show
       val isSupported = captcha != null && !captcha.has("mpcd") && !captcha.has("extTask")
-      return PageCaptcha(json, isSupported)
+      return PageCaptcha(json, isSupported, captcha?.keySet().orEmpty())
     }
 
     /**
