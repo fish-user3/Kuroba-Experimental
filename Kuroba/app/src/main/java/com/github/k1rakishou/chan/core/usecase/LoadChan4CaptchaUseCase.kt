@@ -53,6 +53,15 @@ class LoadChan4CaptchaUseCase(
     }
   }
 
+  /**
+   * @param json was sent to the page of 4chan by its captcha
+   * */
+  suspend fun parse(json: String): CaptchaResult {
+    val captchaInfoRaw = withContext(Dispatchers.IO) { moshi.adapter(CaptchaInfoRaw::class.java).fromJson(json) }
+      ?: throw ParsingException("Failed to parse 4chan captcha json")
+    return CaptchaResult(captchaInfoRaw = captchaInfoRaw, captchaInfoRawString = json)
+  }
+
   private suspend fun loadCaptcha(
     chanDescriptor: ChanDescriptor,
     ticket: String?,

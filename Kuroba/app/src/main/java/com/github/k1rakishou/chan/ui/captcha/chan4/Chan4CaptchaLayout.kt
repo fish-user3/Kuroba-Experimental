@@ -100,7 +100,8 @@ import javax.inject.Inject
 class Chan4CaptchaLayout(
   context: Context,
   private val chanDescriptor: ChanDescriptor,
-  private val presentControllerFunc: (Controller) -> Unit
+  private val presentControllerFunc: (Controller) -> Unit,
+  private val pageCaptcha: PageCaptcha? = null
 ) : TouchBlockingFrameLayout(context),
   AuthenticationLayoutInterface,
   IHasViewModelScope {
@@ -139,6 +140,7 @@ class Chan4CaptchaLayout(
     this.siteDescriptor = siteDescriptor
     this.siteAuthentication = authentication
     this.callback = callback
+    viewModel.pageCaptcha = pageCaptcha
 
     val view = ComposeView(context).apply {
       setContent {
@@ -175,7 +177,8 @@ class Chan4CaptchaLayout(
     viewModel.requestCaptcha(
       chanDescriptor = chanDescriptor,
       mcl = "",
-      forced = false
+      // It belongs to the page that is opened now
+      forced = pageCaptcha != null
     )
   }
 
@@ -185,7 +188,12 @@ class Chan4CaptchaLayout(
 
     scope.cancelChildren()
 
-    viewModel.resetCaptchaIfCaptchaIsAlmostDead(chanDescriptor)
+    if (pageCaptcha != null) {
+      viewModel.resetCaptchaForced(chanDescriptor)
+      viewModel.pageCaptcha = null
+    } else {
+      viewModel.resetCaptchaIfCaptchaIsAlmostDead(chanDescriptor)
+    }
     viewModel.onCaptchaViewDestroyed()
   }
 
@@ -671,6 +679,12 @@ class Chan4CaptchaLayout(
       return
     }
 
+    if (pageCaptcha != null) {
+      viewModel.onCaptchaSentWithPage(chanDescriptor)
+      pageCaptcha.send(challenge, solution.solution)
+      return
+    }
+
     captchaHolder.addNewSolution(chanDescriptor.siteDescriptor(), solution, ttl)
     callback?.onAuthenticationComplete()
     viewModel.resetCaptchaForced(chanDescriptor)
@@ -718,6 +732,17 @@ class Chan4CaptchaLayout(
     )
 
     presentControllerFunc(floatingListMenuController)
+  }
+
+  /**
+   * The captcha is loaded by the page of 4chan and the page also sends the post
+   * */
+  interface PageCaptcha {
+    /**
+     * @return json
+     * */
+    suspend fun load(): String
+    fun send(challenge: String, response: String)
   }
 
   class Scale(

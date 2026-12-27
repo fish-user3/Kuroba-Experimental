@@ -191,13 +191,34 @@ class Chan4ReplyCall(
         }
     }
 
-    if (processCaptchaError(result)) {
+    val forgotCaptcha = result.contains(FORGOT_TO_SOLVE_CAPTCHA, ignoreCase = true)
+    val mistypedCaptcha = result.contains(MISTYPED_CAPTCHA, ignoreCase = true)
+
+    if (forgotCaptcha || mistypedCaptcha) {
+      replyResponse.requireAuthentication = true
+      Logger.e(TAG, "process() requireAuthentication (forgotCaptcha: ${forgotCaptcha}, mistypedCaptcha: ${mistypedCaptcha})")
       return
     }
 
     val errorMessageHtml = Jsoup.parse(result).selectFirst("span[id=errmsg]")
     if (errorMessageHtml != null) {
-      processErrorMessage(parseErrorMessageHtml(errorMessageHtml))
+      val errorMessage = parseErrorMessageHtml(errorMessageHtml)
+      replyResponse.errorMessage = errorMessage
+      replyResponse.banInfo = checkIfBanned()
+
+      Logger.e(TAG, "process() error (errorMessage: '${errorMessage}')")
+
+      if (replyChanDescriptor is ThreadDescriptor) {
+        // Only check for rate limits when replying in threads. Do not do this when creating new
+        // threads.
+        val rateLimitMatcher = RATE_LIMITED_PATTERN.matcher(errorMessage)
+        if (rateLimitMatcher.find()) {
+          val rateLimitInfo = createRateLimitInfo(rateLimitMatcher)
+          replyResponse.rateLimitInfo = rateLimitInfo
+          return
+        }
+      }
+
       return
     }
 
@@ -259,43 +280,6 @@ class Chan4ReplyCall(
 
     Logger.e(TAG, "process() Failed to handle server response. response: \"$result\"")
     replyResponse.errorMessage = "Failed to handle server response. Report this with logs attached!"
-  }
-
-  /**
-   * @param errorMessage what 4chan has answered instead of accepting the post
-   * */
-  fun processError(errorMessage: String) {
-    if (!processCaptchaError(errorMessage)) {
-      processErrorMessage(errorMessage)
-    }
-  }
-
-  private fun processCaptchaError(text: String): Boolean {
-    val forgotCaptcha = text.contains(FORGOT_TO_SOLVE_CAPTCHA, ignoreCase = true)
-    val mistypedCaptcha = text.contains(MISTYPED_CAPTCHA, ignoreCase = true)
-    if (!forgotCaptcha && !mistypedCaptcha) {
-      return false
-    }
-
-    replyResponse.requireAuthentication = true
-    Logger.e(TAG, "process() requireAuthentication (forgotCaptcha: ${forgotCaptcha}, mistypedCaptcha: ${mistypedCaptcha})")
-    return true
-  }
-
-  private fun processErrorMessage(errorMessage: CharSequence) {
-    replyResponse.errorMessage = errorMessage
-    replyResponse.banInfo = checkIfBanned()
-
-    Logger.e(TAG, "process() error (errorMessage: '${errorMessage}')")
-
-    if (replyChanDescriptor is ThreadDescriptor) {
-      // Only check for rate limits when replying in threads. Do not do this when creating new
-      // threads.
-      val rateLimitMatcher = RATE_LIMITED_PATTERN.matcher(errorMessage)
-      if (rateLimitMatcher.find()) {
-        replyResponse.rateLimitInfo = createRateLimitInfo(rateLimitMatcher)
-      }
-    }
   }
 
   private fun parseErrorMessageHtml(errorMessageHtml: Element): CharSequence {

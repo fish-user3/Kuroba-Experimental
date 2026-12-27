@@ -172,7 +172,8 @@ class CaptchaContainerController(
       is SiteAuthentication.CustomCaptcha.FlowCaptcha -> {
         val view = FlowCaptchaLayout(
           context = context,
-          chanDescriptor = chanDescriptor
+          chanDescriptor = chanDescriptor,
+          presentControllerFunc = { controller -> presentController(controller) }
         )
 
         view.layoutParams = FrameLayout.LayoutParams(

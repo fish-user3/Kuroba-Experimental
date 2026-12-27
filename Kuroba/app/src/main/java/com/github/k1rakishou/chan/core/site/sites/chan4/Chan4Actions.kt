@@ -1,13 +1,11 @@
 package com.github.k1rakishou.chan.core.site.sites.chan4
 
-import com.github.k1rakishou.chan.R
 import com.github.k1rakishou.chan.core.net.JsonReaderRequest
 import com.github.k1rakishou.chan.core.site.SiteActions
 import com.github.k1rakishou.chan.core.site.SiteAuthentication
 import com.github.k1rakishou.chan.core.site.common.LoadBoardInfo
 import com.github.k1rakishou.chan.core.site.http.DeleteRequest
 import com.github.k1rakishou.chan.core.site.http.HttpCall
-import com.github.k1rakishou.chan.core.site.http.ReplyResponse
 import com.github.k1rakishou.chan.core.site.http.login.AbstractLoginRequest
 import com.github.k1rakishou.chan.core.site.http.login.Chan4LoginRequest
 import com.github.k1rakishou.chan.core.site.http.login.Chan4LoginResponse
@@ -19,10 +17,7 @@ import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4.CaptchaType
 import com.github.k1rakishou.chan.core.site.sites.search.Chan4SearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.SearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.SearchResult
-import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
-import com.github.k1rakishou.chan.ui.captcha.flow.SitePageSender
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostSolution
-import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.getString
 import com.github.k1rakishou.common.ModularResult
 import com.github.k1rakishou.common.errorMessageOrClassName
 import com.github.k1rakishou.model.data.board.ChanBoard
@@ -33,21 +28,15 @@ import com.github.k1rakishou.model.data.descriptor.PostDescriptor
 import com.github.k1rakishou.model.data.site.SiteBoards
 import com.github.k1rakishou.v2.parameters.ReplyMode
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import okhttp3.HttpUrl
 import okhttp3.Request
-import java.io.IOException
 
 class Chan4Actions(
   private val chan4: Chan4
 ) : SiteActions {
   private val pagePostFlow = Chan4PagePostFlow(chan4)
-
-  // The page can't be used without showing it to the user. 4chan would most likely want the same for the next post too.
-  @Volatile
-  private var pageHasToBeShown = false
 
   private val chan4Settings: Chan4SiteSettings
     get() = chan4.settings
@@ -102,10 +91,6 @@ class Chan4Actions(
       replyChanDescriptor = replyChanDescriptor,
       replyMode = replyMode
     )
-    if (solution is CaptchaSolution.ChallengeWithSolution && isPostedWithPage()) {
-      return flow { emit(sendWithPage(replyCall, replyChanDescriptor, solution)) }
-    }
-
     return chan4.httpCallManager.makePostHttpCallWithProgress(replyCall, replyChanDescriptor)
       .map { replyCallResult ->
         when (replyCallResult) {
@@ -132,36 +117,6 @@ class Chan4Actions(
 
   private fun isPostedWithPage(): Boolean = chan4Settings.postOnSitePage.readBlocking() && !isLoggedIn()
 
-  private suspend fun sendWithPage(
-    replyCall: Chan4ReplyCall,
-    chanDescriptor: ChanDescriptor,
-    solution: CaptchaSolution.ChallengeWithSolution
-  ): SiteActions.PostResult {
-    val replyResponse = replyCall.replyResponse
-
-    when (val result = pagePostFlow.sendInBackground(chanDescriptor, solution)) {
-      is SitePageSender.Result.Posted -> {
-        return SitePostSolution.toPostResult(SitePostSolution.create(result.result, chanDescriptor), chanDescriptor)
-      }
-      SitePageSender.Result.NoAnswer -> {
-        // It must not be sent again without the user knowing
-        return SiteActions.PostResult.PostError(IOException(getString(R.string.flow_captcha_no_answer)))
-      }
-      is SitePageSender.Result.Rejected -> replyCall.processError(result.message)
-      SitePageSender.Result.NotSent -> pageHasToBeShown = true
-    }
-
-    if (replyResponse.banInfo == ReplyResponse.BanInfo.IpRangeBlocked) {
-      pageHasToBeShown = true
-    }
-    if (pageHasToBeShown) {
-      replyResponse.banInfo = null
-      replyResponse.requireAuthentication = true
-      replyResponse.additionalResponseData = ReplyResponse.AdditionalResponseData.SitePageNeeded
-    }
-    return SiteActions.PostResult.PostComplete(replyResponse)
-  }
-
   override suspend fun delete(deleteRequest: DeleteRequest): SiteActions.DeleteResult {
     val deleteResult = chan4.httpCallManager.makeHttpCall(
       Chan4DeleteHttpCall(chan4, deleteRequest)
@@ -182,7 +137,7 @@ class Chan4Actions(
   }
 
   override fun postAuthenticate(): SiteAuthentication {
-    if (pageHasToBeShown && isPostedWithPage()) {
+    if (isPostedWithPage()) {
       return SiteAuthentication.customCaptcha(SiteAuthentication.CustomCaptcha.FlowCaptcha(pagePostFlow))
     }
 

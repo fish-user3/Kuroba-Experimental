@@ -283,11 +283,28 @@ class SitePostPageTest {
 
   @Test
   fun `the solution of the captcha can not end the script`() {
-    val script = SitePostPage.captchaScript(SitePostPage.Captcha(mapOf("t-response" to "\"});alert(1);//</script>")))
+    val script = SitePostPage.captchaScript(mapOf("t-response" to "\"});alert(1);//</script>"))
     assertTrue(script.contains("t-response"))
     // The quote has to be escaped everywhere
     assertFalse(Regex("(?<!\\\\)\"\\}\\);alert").containsMatchIn(script))
     assertTrue(script.contains("\\\"});alert(1)"))
     assertFalse(script.contains("</script>"))
+  }
+
+  @Test
+  fun `only captchas that the app can show are not left to the page`() {
+    fun parse(json: String) = SitePostPage.parseCaptcha(com.google.gson.Gson().toJson(json))
+
+    assertNull(SitePostPage.parseCaptcha(null))
+    assertNull(SitePostPage.parseCaptcha("null"))
+    assertNull(parse(""))
+    val json = """{"challenge":"a","ttl":120,"tasks":[{"str":"Pick","items":["b"]}]}"""
+    assertEquals(json, parse(json)!!.json)
+    assertTrue(parse(json)!!.isSupported)
+    assertTrue(parse("""{"error":"You have to wait a while before doing this again","cd":5}""")!!.isSupported)
+    assertFalse(parse("""{"mpcd":1,"sitekey":"a"}""")!!.isSupported)
+    assertFalse(parse("""{"challenge":"a","extTask":{"mode":1}}""")!!.isSupported)
+    assertFalse(parse("[]")!!.isSupported)
+    assertFalse(parse("{")!!.isSupported)
   }
 }

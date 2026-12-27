@@ -13,7 +13,7 @@ import java.io.File
  * @param fields values for the inputs of the post form
  * @param formActions parts of the form that have to be opened
  * @param cookies are only added when WebView doesn't have a CloudFlare cookie of its own
- * @param captcha was already solved by the user in the app, the post is sent right after the page is loaded
+ * @param captchaInApp the captcha of the page (only 4chan) is shown by the app, the page itself stays hidden
  * @param onCookies called with all cookies of the page every time it is loaded
  * */
 class SitePostPage(
@@ -27,7 +27,7 @@ class SitePostPage(
   val formActions: List<String> = emptyList(),
   val checkboxes: Set<String> = emptySet(),
   val cookies: String?,
-  val captcha: Captcha? = null,
+  val captchaInApp: Boolean = false,
   val onCookies: (String) -> Unit
 ) {
   /**
@@ -57,16 +57,16 @@ class SitePostPage(
     }
   }
 
-  /**
-   * @param fields names and values of the inputs with the solution
-   * */
-  class Captcha(val fields: Map<String, String>)
-
   sealed interface Answer {
     data class Posted(val result: Result) : Answer
     data class Error(val message: String) : Answer
     data object Unknown : Answer
   }
+
+  /**
+   * @param isSupported false if only the page can show it
+   * */
+  class PageCaptcha(val json: String, val isSupported: Boolean)
 
   class PostFile(val name: String, val file: File)
 
@@ -136,7 +136,7 @@ class SitePostPage(
       formActions: List<String> = emptyList(),
       checkboxes: Set<String> = emptySet(),
       cookies: String? = null,
-      captcha: Captcha? = null,
+      captchaInApp: Boolean = false,
       onCookies: (String) -> Unit = {}
     ): SitePostPage {
       val files = replyManager.getSelectedFilesOrdered()
@@ -155,7 +155,7 @@ class SitePostPage(
         formActions = formActions,
         checkboxes = checkboxes,
         cookies = cookies,
-        captcha = captcha,
+        captchaInApp = captchaInApp,
         onCookies = onCookies
       )
     }
@@ -378,10 +378,58 @@ class SitePostPage(
       """.trim()
     }
 
+    const val CAPTCHA_REQUESTED = "requested"
+
+    // The page of 4chan loads its captcha in a frame that sends it to the page, the page is not changed by reading it.
+    // The button is disabled while 4chan doesn't want to be asked for another one.
+    const val REQUEST_CAPTCHA_SCRIPT = """
+(function() {
+  var button = document.querySelector('.kuroba-form #t-load');
+  if (!button) { return 'missing'; }
+  if (!window.__kurobaWatchingCaptcha) {
+    window.__kurobaWatchingCaptcha = true;
+    window.addEventListener('message', function(event) {
+      if (event.origin !== 'https://sys.4chan.org' || !event.data || !event.data.twister) { return; }
+      window.__kurobaCaptcha = JSON.stringify(event.data.twister);
+    });
+  }
+  if (button.disabled) { return 'waiting'; }
+  window.__kurobaCaptcha = '';
+  button.click();
+  return 'requested';
+})();
+"""
+
+    const val CAPTCHA_SCRIPT = "String(window.__kurobaCaptcha || '')"
+
     /**
-     * The inputs of the captcha are only on the page when it was loaded there
+     * @param result of [CAPTCHA_SCRIPT]
+     * @return null if there is nothing yet
      * */
-    fun captchaScript(captcha: Captcha): String {
+    fun parseCaptcha(result: String?): PageCaptcha? {
+      val json = try {
+        result?.let { JsonParser.parseString(it) }?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotEmpty() }
+      } catch (ignored: RuntimeException) {
+        null
+      }
+      if (json == null) {
+        return null
+      }
+
+      val captcha = try {
+        JsonParser.parseString(json).takeIf { it.isJsonObject }?.asJsonObject
+      } catch (ignored: RuntimeException) {
+        null
+      }
+      // hCaptcha and tasks that only the page can show
+      val isSupported = captcha != null && !captcha.has("mpcd") && !captcha.has("extTask")
+      return PageCaptcha(json, isSupported)
+    }
+
+    /**
+     * @param captcha names and values of the inputs with the solution
+     * */
+    fun captchaScript(captcha: Map<String, String>): String {
       return """
 (function(fields) {
   var form = document.querySelector('.kuroba-form');
@@ -397,7 +445,7 @@ class SitePostPage(
     input.value = fields[name];
   });
   return true;
-})(${gson.toJson(captcha.fields)});
+})(${gson.toJson(captcha)});
       """.trim()
     }
 

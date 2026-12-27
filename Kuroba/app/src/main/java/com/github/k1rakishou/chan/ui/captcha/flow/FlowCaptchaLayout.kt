@@ -24,6 +24,8 @@ import com.github.k1rakishou.chan.core.site.SiteAuthentication
 import com.github.k1rakishou.chan.ui.captcha.AuthenticationLayoutCallback
 import com.github.k1rakishou.chan.ui.captcha.AuthenticationLayoutInterface
 import com.github.k1rakishou.chan.ui.captcha.CaptchaHolder
+import com.github.k1rakishou.chan.ui.captcha.chan4.Chan4CaptchaLayout
+import com.github.k1rakishou.chan.ui.controller.base.Controller
 import com.github.k1rakishou.chan.ui.theme.widget.ColorizableButton
 import com.github.k1rakishou.chan.ui.theme.widget.ColorizableEditText
 import com.github.k1rakishou.chan.ui.theme.widget.ColorizableTextView
@@ -52,7 +54,8 @@ import javax.inject.Inject
 @SuppressLint("ViewConstructor")
 class FlowCaptchaLayout(
   context: Context,
-  private val chanDescriptor: ChanDescriptor
+  private val chanDescriptor: ChanDescriptor,
+  private val presentControllerFunc: (Controller) -> Unit
 ) : TouchBlockingFrameLayout(context), AuthenticationLayoutInterface, CaptchaUi {
   @Inject
   lateinit var captchaHolder: CaptchaHolder
@@ -259,6 +262,7 @@ class FlowCaptchaLayout(
 
     val pageButtons = LinearLayout(context)
     val openPageButton = ColorizableButton(context)
+    val browserButton = ColorizableButton(context)
     var loader: SitePostPageLoader? = null
 
     val formView = SitePostFormView(
@@ -290,9 +294,20 @@ class FlowCaptchaLayout(
     loadingView.visibility = if (page.form.sentByOwnButton) VISIBLE else GONE
     frame.addView(loadingView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
+    var captchaLayout: Chan4CaptchaLayout? = null
+
     fun switchTo(isPage: Boolean) {
+      if (isPage) {
+        captchaLayout?.let { layout -> removeCaptchaLayout(layout) }
+        captchaLayout = null
+      }
       formView.visibility = if (isPage) GONE else VISIBLE
       openPageButton.visibility = formView.visibility
+      if (page.captchaInApp) {
+        formView.visibility = GONE
+        openPageButton.visibility = GONE
+        browserButton.visibility = if (isPage) VISIBLE else GONE
+      }
       statusView.visibility = if (isPage) VISIBLE else GONE
       pageButtons.visibility = statusView.visibility
       val height = when {
@@ -315,6 +330,12 @@ class FlowCaptchaLayout(
       }
 
       override fun hidePage() = switchTo(isPage = false)
+
+      override fun onCaptchaRejected(message: String) {
+        showStatus(message)
+        statusView.visibility = VISIBLE
+        captchaLayout?.hardReset()
+      }
 
       override fun showMessage(text: String) = formView.showMessage(text)
 
@@ -364,7 +385,6 @@ class FlowCaptchaLayout(
       pageButtons.addView(view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
     }
     if (page.form.url != null || page.form.sentByOwnButton) {
-      val browserButton = ColorizableButton(context)
       browserButton.text = getString(R.string.flow_captcha_open_in_browser)
       browserButton.setOnClickListener {
         AndroidUtils.setClipboardContent("Post", page.fields[page.form.text].orEmpty())
@@ -380,7 +400,29 @@ class FlowCaptchaLayout(
     }
 
     showStatus(pageMessage)
-    switchTo(isPage = page.onlyOnPage)
+    if (page.captchaInApp) {
+      val layout = Chan4CaptchaLayout(
+        context = context,
+        chanDescriptor = chanDescriptor,
+        presentControllerFunc = presentControllerFunc,
+        pageCaptcha = object : Chan4CaptchaLayout.PageCaptcha {
+          override suspend fun load(): String = currentLoader.awaitCaptcha()
+
+          override fun send(challenge: String, response: String) {
+            statusView.visibility = GONE
+            currentLoader.sendCaptcha(mapOf("t-challenge" to challenge, "t-response" to response))
+          }
+        }
+      )
+      captchaLayout = layout
+      captchaViews += layout
+      layout.minimumHeight = formView.minimumHeight
+      layout.setBackgroundColor(themeEngine.chanTheme.backColor)
+      frame.addView(layout, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+      layout.initialize(chanDescriptor.siteDescriptor(), SiteAuthentication.endpointBased()) {}
+      layout.reset()
+    }
+    switchTo(isPage = page.onlyOnPage && !page.captchaInApp)
 
     return currentLoader.awaitPosted().also { removeCaptchaViews() }
   }
@@ -433,7 +475,14 @@ class FlowCaptchaLayout(
     return webView
   }
 
+  private fun removeCaptchaLayout(layout: Chan4CaptchaLayout) {
+    captchaViews -= layout
+    layout.onDestroy()
+    (layout.parent as? ViewGroup)?.removeView(layout)
+  }
+
   private fun removeCaptchaViews() {
+    captchaViews.filterIsInstance<Chan4CaptchaLayout>().forEach { layout -> removeCaptchaLayout(layout) }
     filesDialog?.dismiss()
     statusView.visibility = VISIBLE
 

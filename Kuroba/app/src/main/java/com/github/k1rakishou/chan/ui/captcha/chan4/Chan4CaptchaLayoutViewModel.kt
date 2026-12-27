@@ -60,6 +60,9 @@ class Chan4CaptchaLayoutViewModel(
   private var activeJob: Job? = null
   private var captchaTtlUpdateJob: Job? = null
 
+  @Volatile
+  var pageCaptcha: Chan4CaptchaLayout.PageCaptcha? = null
+
   val chan4CaptchaSettingsJson: KurobaMoshiSetting<Chan4CaptchaSettings> by lazy {
     siteManager.bySiteDescriptorAndActive(Chan4.SITE_DESCRIPTOR)!!
       .requireSiteSettings(Chan4SiteSettings::class.java)
@@ -122,6 +125,15 @@ class Chan4CaptchaLayoutViewModel(
     if (captchaTtlMillis <= MIN_TTL_TO_RESET_CAPTCHA) {
       resetCaptchaForced(chanDescriptor)
     }
+  }
+
+  fun onCaptchaSentWithPage(chanDescriptor: ChanDescriptor) {
+    captchaTtlUpdateJob?.cancel()
+    captchaTtlUpdateJob = null
+
+    _captchaTtlMillisFlow.value = -1L
+    resetCaptchaForced(chanDescriptor)
+    _captchaInfoToShow.value = AsyncUiData.Loading
   }
 
   fun requestCaptcha(
@@ -467,11 +479,10 @@ class Chan4CaptchaLayoutViewModel(
       "getCachedCaptchaOrLoadFresh(${chanDescriptor}, ${ticket.asFormattedToken()}) requesting fresh captcha"
     }
 
-    val captchaResult = loadChan4CaptchaUseCase.await(
-      chanDescriptor = chanDescriptor,
-      ticket = ticket,
-      mcl = mcl,
-    ).unwrap()
+    val captchaResult = pageCaptcha
+      // The page takes care of the ticket and everything else
+      ?.let { page -> loadChan4CaptchaUseCase.parse(page.load()) }
+      ?: loadChan4CaptchaUseCase.await(chanDescriptor = chanDescriptor, ticket = ticket, mcl = mcl).unwrap()
 
     val captchaInfoRaw = captchaResult.captchaInfoRaw
     val captchaInfoRawString = captchaResult.captchaInfoRawString
