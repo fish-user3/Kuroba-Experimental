@@ -698,7 +698,7 @@ class ThreadLayout @JvmOverloads constructor(
   override fun openLink(link: String) {
     val embed = LinkEmbed.of(link)
     if (embed is LinkEmbed.Youtube && kurobaSettings.application.showLinkEmbeds.readBlocking() != NetworkContentAutoLoadMode.None) {
-      callback.presentController(YoutubeVideoController(context, embed, link, ::openRegularLinkInternal), animated = true)
+      openYoutubeLinkInternal(embed, link)
       return
     }
 
@@ -712,6 +712,23 @@ class ThreadLayout @JvmOverloads constructor(
     }
 
     openRegularLinkInternal(link)
+  }
+
+  private fun openYoutubeLinkInternal(embed: LinkEmbed.Youtube, link: String) {
+    val openPlayer = {
+      callback.presentController(YoutubeVideoController(context, embed, link, ::openRegularLinkInternal), animated = true)
+    }
+    if (!kurobaSettings.application.openLinkConfirmation.readBlocking()) {
+      openPlayer()
+      return
+    }
+
+    dialogFactory.createSimpleConfirmationDialog(
+      context = context,
+      titleTextId = R.string.open_link_confirmation,
+      descriptionText = link,
+      onPositiveButtonClickListener = { openPlayer() }
+    )
   }
 
   private fun openRegularLinkInternal(link: String) {

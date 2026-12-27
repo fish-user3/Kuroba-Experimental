@@ -9,8 +9,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.bouncycastle.crypto.generators.Argon2BytesGenerator
-import org.bouncycastle.crypto.params.Argon2Parameters
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -68,24 +66,12 @@ object GigglegridPow {
       .digest("$seed:$index".toByteArray())
       .copyOf(SALT_LENGTH)
 
-    val generator = Argon2BytesGenerator()
-    generator.init(
-      Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
-        .withVersion(Argon2Parameters.ARGON2_VERSION_13)
-        .withSalt(salt)
-        .withParallelism(1)
-        .withIterations(params.iterations)
-        .withMemoryAsKB(params.memoryKib)
-        .build()
-    )
-
-    val hash = ByteArray(HASH_LENGTH)
+    val argon2 = Argon2id(salt, params.iterations, params.memoryKib)
 
     for (nonce in 0 until MAX_NONCE) {
       ensureActive()
 
-      generator.generateBytes(nonce.toString().toByteArray(), hash)
-      if (leadingZeroBits(hash) >= params.bits) {
+      if (leadingZeroBits(argon2.hash(nonce.toString().toByteArray(), HASH_LENGTH)) >= params.bits) {
         return@coroutineScope nonce.toString()
       }
     }

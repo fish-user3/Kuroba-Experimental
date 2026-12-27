@@ -9,7 +9,7 @@ import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.site.Site
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
 import com.github.k1rakishou.chan.core.site.common.CommonSite
-import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanPageActions
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanSiteReport
 import com.github.k1rakishou.chan.core.site.settings.SiteSetting
 import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4
@@ -123,7 +123,7 @@ class SiteSettingsScreenBuilder(
       )
 
       val site = siteManager.bySiteDescriptorAndActive(siteDescriptor)
-      if (site is CommonSite && site.actions is VichanFormActions) {
+      if (site is CommonSite && site.actions is VichanPageActions) {
         addSetting(
           SettingUiElement.Link(
             composeKey = "copy_site_report",

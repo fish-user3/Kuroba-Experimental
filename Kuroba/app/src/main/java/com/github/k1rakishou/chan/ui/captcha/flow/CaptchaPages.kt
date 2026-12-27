@@ -42,26 +42,4 @@ function onCaptchaLoaded() {
 </html>
     """.trim()
   }
-
-  /**
-   * [captchaHtml] comes from the site, so scripts and any kind of loading are forbidden (javascript and network are
-   * also disabled in the WebView itself).
-   * */
-  fun text(captchaHtml: String): String {
-    val policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
-
-    return """
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="$policy">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-</head>
-<body style="background: #fff; color: #000; display: flex; justify-content: center">
-<div>$captchaHtml</div>
-</body>
-</html>
-    """.trim()
-  }
 }

@@ -1448,8 +1448,6 @@ class ReplyLayoutState(
         }
 
         when (replyResponse.additionalResponseData) {
-          ReplyResponse.AdditionalResponseData.CaptchaNeeded,
-          ReplyResponse.AdditionalResponseData.SitePageNeeded,
           ReplyResponse.AdditionalResponseData.NoOp -> {
             onPostCompleteUnsuccessful(
               chanDescriptor = chanDescriptor,

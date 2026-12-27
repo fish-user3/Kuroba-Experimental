@@ -746,7 +746,7 @@ class ReplyLayoutViewModel(
       return false
     }
 
-    if (replyMode == ReplyMode.ReplyModeSolveCaptchaManually && !hasOrGetsCaptchaSolution(chanDescriptor)) {
+    if (replyMode == ReplyMode.ReplyModeSolveCaptchaManually && !captchaHolder.hasSolution(chanDescriptor.siteDescriptor())) {
       Logger.debug(TAG) { "enqueueNewReply(${chanDescriptor}) no captcha solution, showing captcha" }
 
       threadListLayoutCallbacks?.showCaptcha(
@@ -766,25 +766,6 @@ class ReplyLayoutViewModel(
     )
 
     Logger.debug(TAG) { "enqueueNewReply(${chanDescriptor}) success" }
-    return true
-  }
-
-  /**
-   * There is no need to show the captcha window when the site doesn't want a captcha
-   * */
-  private suspend fun hasOrGetsCaptchaSolution(chanDescriptor: ChanDescriptor): Boolean {
-    val siteDescriptor = chanDescriptor.siteDescriptor()
-    if (captchaHolder.hasSolution(siteDescriptor)) {
-      return true
-    }
-
-    val customCaptcha = siteManager.bySiteDescriptorAndActive(siteDescriptor)?.actions?.postAuthenticate()?.customCaptcha
-    val solution = (customCaptcha as? SiteAuthentication.CustomCaptcha.FlowCaptcha)
-      ?.flow
-      ?.solveWithoutWindow(chanDescriptor)
-      ?: return false
-
-    captchaHolder.addNewSolution(siteDescriptor, solution)
     return true
   }
 

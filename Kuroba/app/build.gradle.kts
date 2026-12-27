@@ -297,7 +297,6 @@ dependencies {
     implementation(libs.okhttp.dnsoverhttps)
     implementation(libs.okhttp.logging.interceptor)
     implementation(libs.jsoup)
-    implementation(libs.bouncycastle)
     implementation(libs.gif.drawable)
     // Depends on the legacy com.android.support:exifinterface. It must stay because without Jetifier the library still
     // references the legacy classes (the package is different so it doesn't conflict with the AndroidX one). The legacy

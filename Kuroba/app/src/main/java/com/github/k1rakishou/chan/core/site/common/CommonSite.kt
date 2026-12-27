@@ -29,7 +29,6 @@ import com.github.k1rakishou.chan.core.site.parser.SiteApi
 import com.github.k1rakishou.chan.core.site.settings.SiteSpecificSettings
 import com.github.k1rakishou.common.ModularResult
 import com.github.k1rakishou.common.groupOrNull
-import com.github.k1rakishou.common.network.ProgressRequestBody.ProgressRequestListener
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.board.ChanBoard
 import com.github.k1rakishou.model.data.board.pages.BoardPages
@@ -44,7 +43,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Request
 import okhttp3.Response
 import java.lang.Long.toHexString
 import java.util.regex.Pattern
@@ -274,13 +272,6 @@ abstract class CommonSite(defaultDomain: String) : SiteBase(defaultDomain) {
       replyResponse.boardCode = replyChanDescriptor.boardCode()
       
       val call: MultipartHttpCall = object : MultipartHttpCall(site) {
-        override val followRedirects: Boolean = followPostRedirects()
-
-        override suspend fun setup(requestBuilder: Request.Builder, progressListener: ProgressRequestListener?) {
-          super.setup(requestBuilder, progressListener)
-          modifyPostRequest(replyChanDescriptor, requestBuilder)
-        }
-
         override suspend fun process(response: Response, result: String) {
           handlePost(replyResponse, response, result)
         }
@@ -317,10 +308,6 @@ abstract class CommonSite(defaultDomain: String) : SiteBase(defaultDomain) {
       }.flowOn(Dispatchers.IO)
     }
     
-    open fun modifyPostRequest(replyChanDescriptor: ChanDescriptor, requestBuilder: Request.Builder) {
-
-    }
-
     open fun setupPost(replyChanDescriptor: ChanDescriptor, call: MultipartHttpCall): ModularResult<Unit> {
       return ModularResult.error(NotImplementedError("Not implemented"))
     }
@@ -344,8 +331,6 @@ abstract class CommonSite(defaultDomain: String) : SiteBase(defaultDomain) {
       }
     }
     
-    open fun followPostRedirects(): Boolean = true
-
     open fun requirePrepare(): Boolean {
       return false
     }

@@ -7,9 +7,6 @@ import com.github.k1rakishou.chan.core.site.sites.vichan.soyjakst.SoyjakStApi
 import com.github.k1rakishou.chan.features.view.media.element.UnsupportedMediaView
 import com.github.k1rakishou.chan.ui.captcha.CaptchaSolution
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePageReport
-import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm
-import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm.PostRequest
-import com.github.k1rakishou.chan.ui.captcha.flow.SitePostForm.SendResult
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostPage
 import com.github.k1rakishou.chan.ui.captcha.flow.SitePostSolution
 import com.github.k1rakishou.common.CookieBuilder
@@ -69,7 +66,8 @@ class SitePostPageTest {
       spoiler = false,
       cookies = null
     ) {}
-    assertTrue(page.onlyOnPage)
+    assertTrue(page.captchaInApp)
+    assertFalse(page(12).captchaInApp)
     assertTrue(page.isPostRequest("https://sys.4chan.org/g/post".toHttpUrl()))
     assertFalse(page.isPostRequest("https://sys.4chan.org/captcha?board=g".toHttpUrl()))
     assertFalse(page.isPostRequest("https://evil.example/g/post".toHttpUrl()))
@@ -134,101 +132,21 @@ class SitePostPageTest {
   }
 
   @Test
-  fun `soyjak_st is only posted on with its own button`() {
-    val page = page(12)
-    val pageWithOwnButton = SitePostPage(
-      url = page.url,
-      form = SitePostPage.Form.VichanWithOwnButton,
-      boardCode = "soy",
-      threadNo = 12,
-      fields = emptyMap(),
-      files = emptyList(),
-      spoiler = false,
-      cookies = null
-    ) {}
-    assertFalse(page.onlyOnPage)
-    assertTrue(pageWithOwnButton.onlyOnPage)
-    assertTrue(pageWithOwnButton.isPostRequest("https://soyjak.st/post.php".toHttpUrl()))
-
-    fun script(form: SitePostPage.Form) = SitePostPage.fillFormScript(emptyMap(), false, false, "soy", 12L, form = form)
-    assertTrue(script(SitePostPage.Form.VichanWithOwnButton).contains("captcha-div"))
-    assertFalse(script(SitePostPage.Form.Vichan).contains("captcha-div"))
-    assertTrue(script(SitePostPage.Form.VichanWithOwnButton).endsWith("}, true);"))
-  }
-
-  @Test
   fun `the styles are valid`() {
-    listOf(SitePostPage.Form.Vichan, SitePostPage.Form.VichanWithOwnButton).forEach { form ->
-      val script = SitePostPage.fillFormScript(emptyMap(), false, false, "soy", 12L, form = form)
-      val css = script.lines().single { line -> line.contains("html.kuroba-form-only") }
-      var depth = 0
-      css.substring(css.indexOf("html.kuroba-form-only"), css.lastIndexOf("}\"") + 1).forEach { char ->
-        if (char == '{') depth++ else if (char == '}') depth--
-        assertTrue(depth in 0..1)
-      }
-      assertEquals(0, depth)
+    val script = SitePostPage.fillFormScript(emptyMap(), false, false, "soy", 12L)
+    val css = script.lines().single { line -> line.contains("html.kuroba-form-only") }
+    var depth = 0
+    css.substring(css.indexOf("html.kuroba-form-only"), css.lastIndexOf("}\"") + 1).forEach { char ->
+      if (char == '{') depth++ else if (char == '}') depth--
+      assertTrue(depth in 0..1)
     }
+    assertEquals(0, depth)
   }
 
   @Test
-  fun `the button is only clicked again when nothing was sent`() {
-    assertEquals(SitePostForm.ClickResult.NotSent, SitePostForm.parseClickResult("\"not_sent\""))
-    assertEquals(SitePostForm.ClickResult.Blocked, SitePostForm.parseClickResult("\"blocked\""))
-    listOf("\"sent\"", "null", null, "").forEach { json ->
-      assertEquals(SitePostForm.ClickResult.Sent, SitePostForm.parseClickResult(json))
-    }
-  }
-
-  @Test
-  fun `state of the form`() {
-    assertEquals(SitePostForm.NotLoaded, SitePostForm.parseState(null))
-    assertEquals(SitePostForm.NotLoaded, SitePostForm.parseState("null"))
-    assertEquals(SitePostForm.NotLoaded, SitePostForm.parseState("[1"))
-    assertEquals(SitePostForm.NeedsPage, SitePostForm.parseState("""{"state":"page"}"""))
-    assertEquals(
-      SitePostForm.Captcha("2", "Type the name:"),
-      SitePostForm.parseState("""{"state":"captcha","image":"2","hint":" Type\n the name: "}""")
-    )
-  }
-
-  @Test
-  fun `state of the sent post`() {
-    assertEquals(
-      SitePostForm.SendState(PostRequest.Rejected, message = "a b", error = "Wrong captcha"),
-      SitePostForm.parseSendState("""{"request":"rejected","message":"\u202e a\u200b\nb ","error":"Wrong captcha"}""")
-    )
-    assertEquals(
-      SitePostForm.SendState(PostRequest.NotSent, message = null, error = null),
-      SitePostForm.parseSendState("null")
-    )
-  }
-
-  @Test
-  fun `a message of the page doesn't mean that the post was not sent`() {
-    // It must not be possible to send it twice
-    assertEquals(SendResult.Waiting, SitePostForm.sendResult(PostRequest.Pending, "New rules!", null, 60_000L))
-    assertEquals(SendResult.Unknown("New rules!"), SitePostForm.sendResult(PostRequest.Unknown, "New rules!", null, 5_000L))
-    // The request may be sent right after the message
-    assertEquals(SendResult.Waiting, SitePostForm.sendResult(PostRequest.NotSent, "New rules!", null, 100L))
-
-    assertEquals(SendResult.Failed("Too long"), SitePostForm.sendResult(PostRequest.NotSent, "Too long", null, 5_000L))
-    assertEquals(SendResult.Failed("Flood"), SitePostForm.sendResult(PostRequest.Rejected, "New rules!", "Flood", 0L))
-    assertEquals(SendResult.Waiting, SitePostForm.sendResult(PostRequest.Rejected, null, null, 0L))
-    assertEquals(SendResult.Failed(null), SitePostForm.sendResult(PostRequest.Rejected, null, null, 5_000L))
-    assertEquals(SendResult.Waiting, SitePostForm.sendResult(PostRequest.NotSent, null, null, 60_000L))
-  }
-
-  @Test
-  fun `image of the captcha`() {
-    assertEquals("AbC+/=", SitePostForm.parseImage("\"data:image/png;base64,AbC+/=\""))
-    assertNull(SitePostForm.parseImage("null"))
-    assertNull(SitePostForm.parseImage("\"https://soyjak.st/a.png\""))
-  }
-
-  @Test
-  fun `the text of the captcha can't get out of the script`() {
-    val script = SitePostForm.enterTextScript("\");alert(1);//</script>")
-    assertFalse(script.contains("(\"\");alert(1)") || script.contains("</script>"))
+  fun `messages of the site are cleaned`() {
+    assertEquals("a b", SitePostPage.cleanError("\u202e a\u200b\nb "))
+    assertEquals(300, SitePostPage.cleanError("a".repeat(5000)).length)
   }
 
   @Test

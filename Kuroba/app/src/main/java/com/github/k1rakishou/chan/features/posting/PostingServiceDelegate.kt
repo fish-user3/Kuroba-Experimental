@@ -1254,10 +1254,6 @@ class PostingServiceDelegate(
           replyResponse.additionalResponseData !is ReplyResponse.AdditionalResponseData.NoOp -> {
             when (replyResponse.additionalResponseData) {
               ReplyResponse.AdditionalResponseData.NoOp -> "NoOp"
-              ReplyResponse.AdditionalResponseData.CaptchaNeeded,
-              ReplyResponse.AdditionalResponseData.SitePageNeeded -> {
-                getString(R.string.post_service_response_authentication_required)
-              }
             }
           }
           else -> getString(R.string.post_service_response_unknown_error)

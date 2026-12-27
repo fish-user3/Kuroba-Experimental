@@ -13,7 +13,6 @@ import java.io.File
  * @param fields values for the inputs of the post form
  * @param formActions parts of the form that have to be opened
  * @param cookies are only added when WebView doesn't have a CloudFlare cookie of its own
- * @param captchaInApp the captcha of the page (only 4chan) is shown by the app, the page itself stays hidden
  * @param onCookies called with all cookies of the page every time it is loaded
  * */
 class SitePostPage(
@@ -27,14 +26,14 @@ class SitePostPage(
   val formActions: List<String> = emptyList(),
   val checkboxes: Set<String> = emptySet(),
   val cookies: String?,
-  val captchaInApp: Boolean = false,
   val onCookies: (String) -> Unit
 ) {
   /**
-   * The poll can only be filled in on the page
+   * The captcha of the page (only 4chan) is shown by the app and the page stays hidden. Otherwise the site only accepts
+   * the post when the user has pressed the button of the page.
    * */
-  val onlyOnPage: Boolean
-    get() = POLL_ACTION in formActions || form.url != null || form.sentByOwnButton
+  val captchaInApp: Boolean
+    get() = form.url != null
 
   /**
    * @param text name of the text field
@@ -42,18 +41,15 @@ class SitePostPage(
    * @param board name of the field with the board, null if it's only in [url]
    * @param url where the form is sent if that's not on the same host as the page. The answer is shown instead of the
    * page then.
-   * @param sentByOwnButton the site only accepts posts when the user has pressed the button of the page
    * */
   class Form(
     val text: String,
     val thread: String,
     val board: String?,
-    val url: HttpUrl?,
-    val sentByOwnButton: Boolean = false
+    val url: HttpUrl?
   ) {
     companion object {
       val Vichan = Form(text = "body", thread = "thread", board = "board", url = null)
-      val VichanWithOwnButton = Form(text = "body", thread = "thread", board = "board", url = null, sentByOwnButton = true)
     }
   }
 
@@ -114,8 +110,6 @@ class SitePostPage(
   fun isExpectedAnswer(result: Result): Boolean = threadNo <= 0L || result.threadNo == threadNo
 
   companion object {
-    const val POLL_ACTION = "upload-poll"
-
     private fun isSameOrigin(first: HttpUrl, second: HttpUrl): Boolean {
       return first.scheme == second.scheme && first.host == second.host && first.port == second.port
     }
@@ -136,7 +130,6 @@ class SitePostPage(
       formActions: List<String> = emptyList(),
       checkboxes: Set<String> = emptySet(),
       cookies: String? = null,
-      captchaInApp: Boolean = false,
       onCookies: (String) -> Unit = {}
     ): SitePostPage {
       val files = replyManager.getSelectedFilesOrdered()
@@ -155,7 +148,6 @@ class SitePostPage(
         formActions = formActions,
         checkboxes = checkboxes,
         cookies = cookies,
-        captchaInApp = captchaInApp,
         onCookies = onCookies
       )
     }
@@ -194,6 +186,8 @@ class SitePostPage(
       return text("error").takeIf { it.isNotBlank() }?.let { error -> Answer.Error(error) } ?: Answer.Unknown
     }
 
+    private const val MAX_ERROR_LENGTH = 300
+    private val INVISIBLE_CHARACTERS_REGEX = Regex("[\\s\\p{C}]+")
     private const val MAX_FILE_NAME_BYTES = 200
     private const val MAX_EXTENSION_LENGTH = 10
     private val POSTED_URL_REGEX = Regex("/(?:res|thread)/(\\d+)[^/]*$")
@@ -239,10 +233,7 @@ class SitePostPage(
       html.kuroba-form-only .kuroba-form textarea[name="body"], html.kuroba-form-only .kuroba-form textarea[name="com"] {
         width: 100% !important; height: 96px !important;
       }
-    """.trimIndent()
-
-    // The text is above the image, it would be behind the keyboard otherwise. The button is left as it is.
-    private val OWN_BUTTON_CSS = """
+      /* The text is above the image, it would be behind the keyboard otherwise. The button is left as it is. */
       html.kuroba-form-only .kuroba-form .captcha-div:not([style*="none"]) {
         display: flex; flex-direction: column; max-width: calc(100vw - 8px); overflow-x: auto;
       }
@@ -376,10 +367,23 @@ class SitePostPage(
   window.scrollTo(0, 0);
   return true;
 })(${gson.toJson(fields)}, $spoiler, $hasFiles, ${gson.toJson(boardCode)}, "${threadNo.takeIf { it > 0L } ?: ""}",
-  ${gson.toJson(formActions)}, ${gson.toJson(checkboxes)}, ${gson.toJson(if (form.sentByOwnButton) "$FORM_ONLY_CSS\n$OWN_BUTTON_CSS" else FORM_ONLY_CSS)},
+  ${gson.toJson(formActions)}, ${gson.toJson(checkboxes)}, ${gson.toJson(FORM_ONLY_CSS)},
   ${gson.toJson(mapOf("text" to form.text, "thread" to form.thread, "board" to form.board, "url" to form.url?.toString()))}, $onlyForm);
       """.trim()
     }
+
+    const val SEND_BUTTON_CLICKED = "clicked"
+    const val SEND_BUTTON_DISABLED = "disabled"
+
+    const val SEND_SCRIPT = """
+(function() {
+  var send = document.querySelector('.kuroba-form input[type="submit"], .kuroba-form button[type="submit"]');
+  if (!send) { return 'missing'; }
+  if (send.disabled) { return '$SEND_BUTTON_DISABLED'; }
+  send.click();
+  return '$SEND_BUTTON_CLICKED';
+})();
+"""
 
     const val CAPTCHA_REQUESTED = "requested"
 
@@ -528,6 +532,13 @@ class SitePostPage(
     fun filesAttachedScript(count: Int): String {
       return "(function() { var thumbs = document.querySelector('.kuroba-form .file-thumbs'); " +
         "return !thumbs || thumbs.childElementCount >= $count; })()"
+    }
+
+    /**
+     * Without line breaks and characters that change the direction of the text
+     * */
+    fun cleanError(text: String): String {
+      return text.take(MAX_ERROR_LENGTH).replace(INVISIBLE_CHARACTERS_REGEX, " ").trim()
     }
 
     fun sanitizeFileName(name: String): String {

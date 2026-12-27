@@ -4,7 +4,7 @@ import com.github.k1rakishou.chan.core.site.SiteActions
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
 import com.github.k1rakishou.chan.core.site.SiteEndpoints
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanEndpoints
-import com.github.k1rakishou.chan.core.site.common.vichan.VichanFormActions
+import com.github.k1rakishou.chan.core.site.common.vichan.VichanPageActions
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanPostDrafts
 import com.github.k1rakishou.chan.core.site.common.vichan.VichanThumbnailUrls
 import com.github.k1rakishou.chan.core.site.limitations.ConstantAttachablesCount
@@ -72,7 +72,7 @@ class SoyjakSt : BaseVichanSite(
   val postDrafts = VichanPostDrafts()
   override val actions: SiteActions by lazy {
     // "Integrity payload missing" otherwise
-    VichanFormActions(this, postDrafts, sentByOwnButton = true)
+    VichanPageActions(this, postDrafts)
   }
 
   // The real limits are unknown, the site will complain if there is too much

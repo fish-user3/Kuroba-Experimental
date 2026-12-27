@@ -1,6 +1,7 @@
 package com.github.k1rakishou.chan.core.loader.impl
 
 import android.content.Context
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ImageSpan
@@ -26,14 +27,17 @@ import com.github.k1rakishou.core_spannable.PostLinkable
 import com.github.k1rakishou.model.data.post.LoaderType
 import com.github.k1rakishou.v2.KurobaSettings
 import dagger.Lazy
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.Request
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Shows previews below the links to YouTube and catbox. Tapping them does the same as tapping the link.
  *
- * Must be executed after [PostExtraContentLoader] because that one rebuilds the comment from scratch.
+ * Must be executed after [PostExtraContentLoader] because that one rebuilds the comment from scratch. All loaders share
+ * one timeout, so this one is the last and has a shorter timeout of its own.
  * */
 class LinkEmbedLoader(
   private val appContext: Context,
@@ -42,6 +46,8 @@ class LinkEmbedLoader(
   private val kurobaImageLoader: Lazy<KurobaImageLoader>,
   private val proxiedOkHttpClient: Lazy<ProxiedOkHttpClient>
 ) : OnDemandContentLoader(LoaderType.LinkEmbedLoader) {
+  // Otherwise the same file would be downloaded again every time the post is scrolled into view
+  private val failedPreviews = ConcurrentHashMap<LinkEmbed, Long>()
 
   override suspend fun isCached(postLoaderData: PostLoaderData): Boolean {
     return embedsToShow(postLoaderData).values
@@ -57,7 +63,9 @@ class LinkEmbedLoader(
       return rejected()
     }
 
-    val previews = parallelForEach(embeds.entries) { (linkable, embed) -> loadPreview(embed)?.let { linkable to it } }
+    val previews = parallelForEach(embeds.entries) { (linkable, embed) ->
+      loadPreviewOrTimeout(embed)?.let { preview -> linkable to preview }
+    }
       .filterNotNull()
       .toMap()
 
@@ -94,7 +102,7 @@ class LinkEmbedLoader(
 
     val embeds = linkedMapOf<PostLinkable, LinkEmbed>()
     comment.getSpans(0, comment.length, PostLinkable::class.java)
-      .filter { linkable -> linkable.type == PostLinkable.Type.LINK }
+      .filter { linkable -> linkable.type == PostLinkable.Type.LINK && !isInSpoiler(comment, linkable) }
       .forEach { linkable ->
         val embed = (linkable.linkableValue as? PostLinkable.Value.StringValue)
           ?.let { link -> LinkEmbed.of(link.value.toString()) }
@@ -106,6 +114,30 @@ class LinkEmbedLoader(
       }
 
     return embeds
+  }
+
+  private fun isInSpoiler(comment: Spanned, linkable: PostLinkable): Boolean {
+    return comment.getSpans(comment.getSpanStart(linkable), comment.getSpanEnd(linkable), PostLinkable::class.java)
+      .any { other -> other.type == PostLinkable.Type.SPOILER }
+  }
+
+  private suspend fun loadPreviewOrTimeout(embed: LinkEmbed): EmbedPreviewDrawable? {
+    val failedAt = failedPreviews[embed]
+    if (failedAt != null && SystemClock.elapsedRealtime() - failedAt < RETRY_AFTER_MS) {
+      val isDownloaded = embed.previewUrl?.let { url -> isCached(url) } == true
+      if (!isDownloaded) {
+        return null
+      }
+    }
+
+    val preview = withTimeoutOrNull(LOAD_TIMEOUT_MS) { loadPreview(embed) }
+    if (preview == null) {
+      Logger.debug(TAG) { "No preview of ${embed.previewUrl?.host}" }
+      failedPreviews[embed] = SystemClock.elapsedRealtime()
+    } else {
+      failedPreviews.remove(embed)
+    }
+    return preview
   }
 
   private suspend fun loadPreview(embed: LinkEmbed): EmbedPreviewDrawable? {
@@ -178,6 +210,8 @@ class LinkEmbedLoader(
   companion object {
     private const val TAG = "LinkEmbedLoader"
     private const val MAX_EMBEDS_PER_POST = 4
+    private const val LOAD_TIMEOUT_MS = 10_000L
+    private const val RETRY_AFTER_MS = 60_000L
     private const val MAX_FILE_SIZE = 5L * 1024 * 1024
     private val MAX_WIDTH = dp(200f)
     private val MAX_HEIGHT = dp(150f)

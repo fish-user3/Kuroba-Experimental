@@ -111,14 +111,7 @@ class VichanSiteReport(
     val html = get(url) ?: return null
     val document = Jsoup.parse(html, url.toString())
 
-    line("parsed captcha: " + runCatching { VichanPostForm.parse(html, url).captcha }.getOrElse { it.toString() })
     line(describeHtml(document))
-
-    val captcha = runCatching { VichanPostForm.parse(html, url).captcha }.getOrNull()
-    if (captcha is VichanPostForm.Captcha.Text) {
-      val fields = get(captcha.url)?.let { body -> runCatching { JsonParser.parseString(body).asJsonObject.keySet() }.getOrNull() }
-      line("captcha response fields: $fields")
-    }
 
     return document
   }

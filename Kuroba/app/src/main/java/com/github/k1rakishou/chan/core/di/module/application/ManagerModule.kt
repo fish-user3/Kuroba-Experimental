@@ -283,10 +283,11 @@ class ManagerModule {
       loaders.add(prefetchLoader.get())
       loaders.add(postExtraContentLoader.get())
       loaders.add(inlineEmoteLoader.get())
-      loaders.add(linkEmbedLoader.get())
       loaders.add(gigglegridPostExtrasLoader.get())
       loaders.add(postHighlightFilterLoader.get())
       loaders.add(thirdEyeLoader.get())
+      // The slowest one
+      loaders.add(linkEmbedLoader.get())
 
       return@lazy loaders
     }

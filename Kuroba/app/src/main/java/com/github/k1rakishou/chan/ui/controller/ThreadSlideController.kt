@@ -368,6 +368,12 @@ class ThreadSlideController(
         slidingPaneLayout?.closePane()
       }
 
+      if (slidingPaneLayout?.isLaidOut == false) {
+        // There is no slide then (a link has just started the app) so the listener is not called
+        slidingPaneLayoutOpenState = SlidingPaneLayoutOpenState.from(left)
+        slideStateChanged(animated = false)
+      }
+
       toolbarState.showToolbar()
     }
   }

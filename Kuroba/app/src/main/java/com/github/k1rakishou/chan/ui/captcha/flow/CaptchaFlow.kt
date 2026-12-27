@@ -15,12 +15,6 @@ interface CaptchaFlow {
     get() = false
 
   /**
-   * Is called before opening the captcha window.
-   * @return null if the window is needed
-   * */
-  suspend fun solveWithoutWindow(chanDescriptor: ChanDescriptor): CaptchaSolution? = null
-
-  /**
    * Called every time the captcha window is opened. The window is closed once this returns, thrown errors are shown to
    * the user who can then try again.
    * */
@@ -31,35 +25,15 @@ interface CaptchaUi {
   fun showStatus(text: String)
 
   /**
-   * Shows hCaptcha/reCaptcha/Turnstile and waits until the user solves it.
+   * Shows hCaptcha/Turnstile and waits until the user solves it.
    * @param siteUrl the page the captcha provider thinks it is opened on
    * */
   suspend fun awaitWidgetToken(siteUrl: String, widget: CaptchaWidget): String
 
   /**
-   * Shows a captcha made of html (no scripts, no network) and waits until the user enters the text.
-   * */
-  suspend fun awaitText(captchaHtml: String): String
-
-  /**
-   * @return null if the user wants another captcha
-   * */
-  suspend fun awaitImageCaptcha(captcha: ImageCaptcha): ImageCaptcha.Answer?
-
-  /**
    * Shows the actual page of the site with the post form already filled and waits until the user sends the post.
    * */
   suspend fun awaitPostOnSitePage(page: SitePostPage): SitePostPage.Result
-}
-
-/**
- * @param message is shown above the image, may be empty
- * */
-class ImageCaptcha(val base64Image: String, val message: String) {
-  /**
-   * @param x where the image was tapped, in pixels of the image. Null if it wasn't.
-   * */
-  data class Answer(val text: String, val x: Int?, val y: Int?)
 }
 
 data class CaptchaWidget(val provider: Provider, val siteKey: String) {
@@ -71,26 +45,17 @@ data class CaptchaWidget(val provider: Provider, val siteKey: String) {
   enum class Provider(
     val scriptUrl: String,
     val hosts: String,
-    val jsObject: String,
-    val responseField: String
+    val jsObject: String
   ) {
     HCaptcha(
       scriptUrl = "https://js.hcaptcha.com/1/api.js",
       hosts = "https://hcaptcha.com https://*.hcaptcha.com",
-      jsObject = "hcaptcha",
-      responseField = "h-captcha-response"
-    ),
-    ReCaptcha(
-      scriptUrl = "https://www.google.com/recaptcha/api.js",
-      hosts = "https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
-      jsObject = "grecaptcha",
-      responseField = "g-recaptcha-response"
+      jsObject = "hcaptcha"
     ),
     Turnstile(
       scriptUrl = "https://challenges.cloudflare.com/turnstile/v0/api.js",
       hosts = "https://challenges.cloudflare.com",
-      jsObject = "turnstile",
-      responseField = "cf-turnstile-response"
+      jsObject = "turnstile"
     )
   }
 

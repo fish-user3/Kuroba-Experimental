@@ -16,8 +16,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 class Chan4PagePostFlow(
   private val chan4: Chan4
 ) : CaptchaFlow {
-  override val onlyWhenSending: Boolean
-    get() = true
+  override val onlyWhenSending: Boolean = true
 
   override suspend fun solve(chanDescriptor: ChanDescriptor, ui: CaptchaUi): CaptchaSolution {
     val page = createPage(chanDescriptor)
@@ -51,8 +50,7 @@ class Chan4PagePostFlow(
       ),
       chanDescriptor = chanDescriptor,
       fields = fields,
-      replyManager = chan4.replyManager,
-      captchaInApp = true
+      replyManager = chan4.replyManager
     )
   }
 }
