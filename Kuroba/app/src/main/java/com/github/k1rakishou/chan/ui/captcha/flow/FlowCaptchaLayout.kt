@@ -297,10 +297,8 @@ class FlowCaptchaLayout(
     var captchaLayout: Chan4CaptchaLayout? = null
 
     fun switchTo(isPage: Boolean) {
-      if (isPage) {
-        captchaLayout?.let { layout -> removeCaptchaLayout(layout) }
-        captchaLayout = null
-      }
+      // It still waits for the captcha while the page is shown
+      captchaLayout?.visibility = if (isPage) GONE else VISIBLE
       formView.visibility = if (isPage) GONE else VISIBLE
       openPageButton.visibility = formView.visibility
       if (page.captchaInApp) {

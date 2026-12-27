@@ -546,6 +546,7 @@ Usually that means that you forgot to remove a space from the beginning or the e
     <string name="flow_captcha_adding_files">Adding your files…</string>
     <string name="flow_captcha_sending">Sending…</string>
     <string name="flow_captcha_open_page">Use the page of the site</string>
+    <string name="flow_captcha_page_check">The site wants to check something first. The captcha is shown right after that.</string>
     <string name="flow_captcha_page_needed">This has to be done on the page of the site</string>
     <string name="flow_captcha_no_answer">The site didn\'t answer. Check whether the post was sent before trying again.</string>
     <string name="flow_captcha_post_rejected">The site didn\'t accept the post</string>

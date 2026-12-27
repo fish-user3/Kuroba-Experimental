@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
@@ -79,6 +80,7 @@ internal class SitePostPageLoader(
   private var filledAt = 0L
   private var finishedAt = 0L
   private var blockedPagesCount = 0
+  private var startedPagesCount = 0
 
   // Are changed on a background thread
   @Volatile
@@ -152,46 +154,58 @@ internal class SitePostPageLoader(
   fun usePage(message: String?) {
     pageOnly = true
     isCaptchaInApp = false
-    webView.settings.blockNetworkImage = false
     nativeForm.showPage(message)
   }
 
   /**
-   * Asks the page for a new captcha. The page is shown if it can't be shown by the app.
+   * Asks the page for a new captcha. The page is shown while the user has to do something there (like the check of
+   * CloudFlare) and hidden again once there is a captcha that the app can show.
    * */
   suspend fun awaitCaptcha(): String = withContext(Dispatchers.Main) {
-    val startTime = SystemClock.elapsedRealtime()
-    var requestedAt = 0L
+    var waitingSince = SystemClock.elapsedRealtime()
+    var requestedPage = 0
+    var isPageShown = false
 
     while (isCaptchaInApp) {
-      val now = SystemClock.elapsedRealtime()
+      var captcha: SitePostPage.PageCaptcha? = null
 
-      if (requestedAt == 0L) {
+      if (requestedPage != startedPagesCount) {
+        val currentPage = startedPagesCount
         val isRequested = formFilled &&
           evaluateForString(SitePostPage.REQUEST_CAPTCHA_SCRIPT)?.trim('"') == SitePostPage.CAPTCHA_REQUESTED
         if (isRequested) {
-          requestedAt = SystemClock.elapsedRealtime()
-        } else if (now - startTime > CAPTCHA_PAGE_LOAD_TIME_MS || (pageFinished && !formFilled && now - finishedAt > NO_FORM_TIME_MS)) {
-          break
+          requestedPage = currentPage
+          waitingSince = SystemClock.elapsedRealtime()
         }
       } else {
-        val captcha = SitePostPage.parseCaptcha(evaluateForString(SitePostPage.CAPTCHA_SCRIPT))
-        if (captcha?.isSupported == true) {
+        captcha = SitePostPage.parseCaptcha(evaluateForString(SitePostPage.CAPTCHA_SCRIPT))
+        if (captcha?.isSupported == true && isCaptchaInApp) {
+          if (isPageShown) {
+            nativeForm.hidePage()
+          }
           return@withContext captcha.json
         }
-        // CloudFlare may want the user to do something
-        if (captcha != null || now - requestedAt > CAPTCHA_LOAD_TIME_MS) {
-          break
-        }
+      }
+
+      val now = SystemClock.elapsedRealtime()
+      val isPageNeeded = when {
+        captcha != null -> true
+        formFilled -> now - maxOf(waitingSince, filledAt) > SHOW_PAGE_AFTER_MS
+        // There is something else instead of the form
+        pageFinished -> now - finishedAt > NO_FORM_TIME_MS
+        // Nothing to see there yet
+        else -> now - waitingSince > PAGE_LOAD_TIME_MS
+      }
+      if (isPageNeeded && !isPageShown && isCaptchaInApp) {
+        Logger.d(TAG, "awaitCaptcha() the page is shown, finished: $pageFinished, filled: $formFilled, " +
+          "requested: ${requestedPage == startedPagesCount}, captcha: ${captcha != null}")
+        isPageShown = true
+        nativeForm.showPage(getString(R.string.flow_captcha_page_check))
       }
 
       delay(FAST_FORM_INTERVAL_MS)
     }
 
-    if (isCaptchaInApp) {
-      Logger.d(TAG, "awaitCaptcha() the page is needed, filled: $formFilled, requested: ${requestedAt > 0L}")
-      usePage(getString(R.string.flow_captcha_page_needed))
-    }
     throw IOException(getString(R.string.flow_captcha_page_needed))
   }
 
@@ -564,8 +578,6 @@ internal class SitePostPageLoader(
       webView.settings.displayZoomControls = false
       webView.webViewClient = SitePageClient()
       webView.webChromeClient = SitePageChromeClient()
-      // The captcha is not loaded from the network
-      webView.settings.blockNetworkImage = isCaptchaInApp
       setupCookies()
       webView.loadUrl(page.url.toString())
 
@@ -751,6 +763,11 @@ internal class SitePostPageLoader(
     }
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+      // Nobody sees the images of the thread. All others are needed, CloudFlare uses some to check the browser.
+      if (page.captchaInApp && request.url.host == THREAD_IMAGES_HOST) {
+        return WebResourceResponse("image/jpeg", null, ByteArrayInputStream(ByteArray(0)))
+      }
+
       if (request.method.equals("POST", ignoreCase = true)
         && request.url.toString().toHttpUrlOrNull()?.let { url -> page.isPostRequest(url) } == true
       ) {
@@ -767,6 +784,7 @@ internal class SitePostPageLoader(
 
     // shouldOverrideUrlLoading() is not called for POST requests and everything on Android 6
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+      startedPagesCount++
       attachJob?.cancel()
       filesState = if (page.files.isEmpty()) FilesState.Added else FilesState.Waiting
       shownImageId = null
@@ -983,8 +1001,7 @@ internal class SitePostPageLoader(
     private const val SCRIPT_TIMEOUT_MS = 15_000L
     private const val PAGE_LOAD_TIME_MS = 30_000L
 
-    // The page is hidden, showing it wouldn't make it load any faster
-    private const val CAPTCHA_PAGE_LOAD_TIME_MS = 60_000L
+    private const val SHOW_PAGE_AFTER_MS = 12_000L
     private const val NO_FORM_TIME_MS = 3_000L
     private const val NO_CAPTCHA_TIME_MS = 5_000L
     private const val CAPTCHA_LOAD_TIME_MS = 20_000L
@@ -997,6 +1014,7 @@ internal class SitePostPageLoader(
     private const val MAX_BLOCKED_PAGES = 3
     private const val MAX_REJECTED_PAGES = 3
     private const val FILES_DIR_PREFIX = "post_"
+    private const val THREAD_IMAGES_HOST = "i.4cdn.org"
     private const val ABOUT_BLANK = "about:blank"
 
     private const val NO_FORM_WAIT_TIME_MS = 1_000L
