@@ -5,11 +5,7 @@
 
 Unofficial fork of [KurobaEx](https://github.com/K1rakishou/Kuroba-Experimental). **Posting on 4chan works**, no Pass or email needed. Also adds soyjak.st, boymoder.win and chud.win with their extras (emotes, drawings, voice, polls), and YouTube and catbox previews.
 
-The links below lead to the original app, not to this fork.
-
-### [Latest stable release](https://github.com/K1rakishou/Kuroba-Experimental/releases/latest)
-
-### [Latest beta version](https://github.com/K1rakishou/Kuroba-Experimental-beta/releases/latest)
+### [Download](https://github.com/fish-user3/Kuroba-Experimental/releases)
 
 KurobaEx is a fast Android app for browsing imageboards, such as 4chan and 8chan. It's a fork of Kuroba. This fork provides lots of new features:
 
