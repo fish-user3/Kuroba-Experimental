@@ -137,6 +137,12 @@ object AppModuleAndroidUtils {
   val isFdroidBuild: Boolean
     get() = false
 
+  /**
+   * The updater looks for the releases of upstream, which is a different app than this fork.
+   */
+  val isUpdaterEnabled: Boolean
+    get() = false
+
   fun isDevOrBetaBuild(): Boolean {
     return isDevBuild || isBetaBuild
   }

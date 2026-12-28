@@ -93,6 +93,11 @@ class KurobaAppUpdateManager(
     coroutineScope.launch {
       Logger.d(TAG, "autoUpdateCheck()")
 
+      if (!AppModuleAndroidUtils.isUpdaterEnabled) {
+        Logger.d(TAG, "autoUpdateCheck() Updater is disabled for the fork!")
+        return@launch
+      }
+
       if (AppModuleAndroidUtils.isDevBuild) {
         Logger.d(TAG, "autoUpdateCheck() Updater is disabled for dev builds!")
         return@launch
@@ -132,6 +137,11 @@ class KurobaAppUpdateManager(
   fun manualUpdateCheck() {
     coroutineScope.launch {
       Logger.d(TAG, "manualUpdateCheck()")
+
+      if (!AppModuleAndroidUtils.isUpdaterEnabled) {
+        Logger.d(TAG, "Updater is disabled for the fork!")
+        return@launch
+      }
 
       if (AppModuleAndroidUtils.isDevBuild) {
         Logger.d(TAG, "Updater is disabled for dev builds!")

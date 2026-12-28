@@ -174,7 +174,7 @@ class MainSettingsScreenBuilder(
           composeKey = KurobaSettingKey.Application.AppUpdate.raw,
           title = { createAppVersionString() },
           description = {
-            if (AppModuleAndroidUtils.isDevBuild || AppModuleAndroidUtils.isFdroidBuild) {
+            if (!AppModuleAndroidUtils.isUpdaterEnabled || AppModuleAndroidUtils.isDevBuild || AppModuleAndroidUtils.isFdroidBuild) {
               appResources.string(R.string.settings_updates_are_disabled)
             } else {
               appResources.string(R.string.settings_update_check)
@@ -187,6 +187,9 @@ class MainSettingsScreenBuilder(
               }
               AppModuleAndroidUtils.isFdroidBuild -> {
                 settingActions.showToast(appResources.string(R.string.updater_is_disabled_for_fdroid_builds))
+              }
+              !AppModuleAndroidUtils.isUpdaterEnabled -> {
+                settingActions.showToast(appResources.string(R.string.settings_updates_are_disabled))
               }
               else -> {
                 kurobaAppUpdateManager.manualUpdateCheck()

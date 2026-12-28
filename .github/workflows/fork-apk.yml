@@ -1,4 +1,4 @@
-name: Build APK of the fork
+name: Build the APKs of the fork
 
 on:
   push:
@@ -11,8 +11,17 @@ permissions:
 
 jobs:
   apk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { type: stable, number: 0, prefix: KurobaEx }
+          - { type: beta, number: 1, prefix: KurobaEx-beta }
+    name: ${{ matrix.type }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      APKS: Kuroba/app/build/outputs/apk/release/${{ matrix.prefix }}
     steps:
       - uses: actions/checkout@v5
 
@@ -25,15 +34,48 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      # The same APKs as the releases of upstream but signed with the debug key of the repository
       - name: Build
         run: |
           cd Kuroba
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug -Dorg.gradle.jvmargs="-Xmx4096m"
-          sha256sum app/build/outputs/apk/debug/*.apk
+          . app/debug.properties
+          ./gradlew :app:assembleRelease \
+            -PbuildType=${{ matrix.number }} \
+            -Pandroid.injected.signing.store.file="$PWD/app/$keystoreFile" \
+            -Pandroid.injected.signing.store.password="$keystorePass" \
+            -Pandroid.injected.signing.key.alias="$keyAlias" \
+            -Pandroid.injected.signing.key.password="$keyPass" \
+            -Dorg.gradle.jvmargs="-Xmx4096m"
+          sha256sum app/build/outputs/apk/release/*.apk
 
-      - uses: actions/upload-artifact@v4
+      # Files that aren't zipped have to be uploaded one by one
+      - uses: actions/upload-artifact@v7
         with:
-          name: KurobaEx-fork
-          path: Kuroba/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.APKS }}.apk
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.APKS }}-arm64-v8a.apk
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.APKS }}-armeabi-v7a.apk
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.APKS }}-x86_64.apk
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.APKS }}-x86.apk
+          archive: false
           if-no-files-found: error
