@@ -1,0 +1,53 @@
+name: Publish the beta
+
+# Only runs when it's started by hand: Actions -> Publish the beta -> Run workflow
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency: publish
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      NUMBER: ${{ github.run_number }}
+    steps:
+      # Publishes the files of the last successful build, nothing is built again
+      - name: Download the APKs
+        run: |
+          set -euo pipefail
+          read -r run sha < <(gh api "repos/$REPO/actions/workflows/fork-apk.yml/runs?branch=develop&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0] | "\(.id) \(.head_sha)"')
+          echo "Build $run of $sha"
+          changed=$(gh api "repos/$REPO/compare/$sha...$GITHUB_SHA" --jq '[.files[].filename | select(startswith("Kuroba/"))] | length')
+          if [ "$changed" != 0 ]; then
+            echo "::error::The app was changed after the last successful build, wait for the new build and try again"
+            exit 1
+          fi
+          mkdir apks
+          for name in KurobaEx-beta KurobaEx-beta-arm64-v8a KurobaEx-beta-armeabi-v7a KurobaEx-beta-x86_64 KurobaEx-beta-x86; do
+            id=$(gh api "repos/$REPO/actions/runs/$run/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"$name.apk\") | .id")
+            gh api "repos/$REPO/actions/artifacts/$id/zip" > "apks/$name.apk"
+            unzip -l "apks/$name.apk" AndroidManifest.xml > /dev/null
+          done
+          sha256sum apks/*
+          version=$(gh api "repos/$REPO/contents/Kuroba/app/build.gradle.kts?ref=$sha" -H 'Accept: application/vnd.github.raw' \
+            | sed -n 's/^ *versionName = "\(v[0-9.]*\)"$/\1/p')
+          test -n "$version"
+          echo "TAG=$version.$NUMBER-beta" >> "$GITHUB_ENV"
+
+      - name: Publish
+        run: |
+          cat > notes.md <<'EOF'
+          Unofficial fork of [KurobaEx](https://github.com/K1rakishou/Kuroba-Experimental). Posting on 4chan works, no Pass or email needed. Also adds soyjak.st, boymoder.win and chud.win.
+
+          Not sure which file to download? Take **KurobaEx-beta.apk**, it works on every phone. It installs next to the original app.
+          EOF
+          gh release create "$TAG" apks/*.apk --repo "$REPO" --target "$GITHUB_SHA" --title "KurobaEx-beta $TAG" --notes-file notes.md --prerelease
