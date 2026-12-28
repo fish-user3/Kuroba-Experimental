@@ -2,7 +2,7 @@ name: Build APK of the fork
 
 on:
   push:
-    branches: [ fork-main ]
+    branches: [ develop ]
     paths: [ 'Kuroba/**', '.github/workflows/fork-apk.yml' ]
   workflow_dispatch:
 
