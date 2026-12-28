@@ -3,7 +3,7 @@
 
 ### About this fork
 
-This is an unofficial fork of [KurobaEx](https://github.com/K1rakishou/Kuroba-Experimental) that adds soyjak.st, boymoder.win and chud.win, including posting and most of their extras: emotes, drawings, voice recordings, polls and, on boymoder.win and chud.win, GIFs, voice chats and accounts. It also changes how posting on 4chan works and shows previews of YouTube and catbox links in posts. It installs next to the original app. Please don't report problems of this fork to the developer of KurobaEx.
+Unofficial fork of [KurobaEx](https://github.com/K1rakishou/Kuroba-Experimental). **Posting on 4chan works**, no Pass or email needed. Also adds soyjak.st, boymoder.win and chud.win with their extras (emotes, drawings, voice, polls), and YouTube and catbox previews.
 
 The links below lead to the original app, not to this fork.
 
